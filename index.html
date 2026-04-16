@@ -1,0 +1,1583 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>シューティング</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=M+PLUS+1p:wght@900&family=Press+Start+2P&display=swap');
+    
+    body { background-color: #020617; color: #f3f4f6; font-family: 'Helvetica Neue', Arial, 'Hiragino Sans', sans-serif; overflow: hidden; touch-action: none; user-select: none; margin: 0; }
+    .retro-font { font-family: 'Press Start 2P', monospace; }
+    
+    #game-container { position: relative; width: 100%; max-width: 900px; height: 100vh; aspect-ratio: 4/3; max-height: 675px; margin: 0 auto; background-color: #000; box-shadow: 0 0 30px rgba(14, 165, 233, 0.3); overflow: hidden; }
+    @media (min-aspect-ratio: 4/3) { #game-container { height: 100vh; width: calc(100vh * (4/3)); } }
+    @media (max-aspect-ratio: 4/3) { #game-container { width: 100vw; height: calc(100vw * (3/4)); } }
+    
+    canvas { display: block; width: 100%; height: 100%; position: absolute; top: 0; left: 0; }
+    .ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; }
+    .screen { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 1rem; box-sizing: border-box; background: rgba(2, 6, 23, 0.7); backdrop-filter: blur(4px); }
+    .hidden { display: none !important; }
+    
+    /* サイバー風ボタン */
+    .btn { 
+      background: linear-gradient(135deg, #4f46e5, #312e81); color: white; padding: 0.75rem 1.5rem; border-radius: 0.25rem; 
+      font-weight: bold; border: 1px solid #818cf8; box-shadow: 0 0 10px rgba(79, 70, 229, 0.3); 
+      cursor: pointer; margin: 0.5rem; text-align: center; transition: all 0.2s; letter-spacing: 0.1em;
+    }
+    .btn:hover { transform: translateY(-2px); box-shadow: 0 0 15px rgba(129, 140, 248, 0.6); filter: brightness(1.2); }
+    .btn:active { transform: translateY(1px); box-shadow: 0 0 5px rgba(79, 70, 229, 0.4); }
+    .btn-green { background: linear-gradient(135deg, #059669, #064e3b); border-color: #34d399; box-shadow: 0 0 10px rgba(5, 150, 105, 0.3); }
+    .btn-red { background: linear-gradient(135deg, #dc2626, #7f1d1d); border-color: #f87171; box-shadow: 0 0 10px rgba(220, 38, 38, 0.3); }
+
+    /* タイトルロゴ */
+    .title-logo {
+      font-family: 'M PLUS 1p', sans-serif;
+      font-size: 4.5rem; font-weight: 900; font-style: italic; color: #fff; letter-spacing: 0.15em;
+      text-shadow: 0 0 5px rgba(14, 165, 233, 0.5), 0 0 10px rgba(14, 165, 233, 0.5), 0 0 20px #0284c7, 3px 3px 0px rgba(192, 38, 211, 0.8);
+      margin-bottom: 1.5rem; line-height: 1.1; margin-left: 0.15em;
+    }
+    @media (max-width: 600px) { .title-logo { font-size: 2.8rem; } }
+
+    /* エディタUI */
+    .editor-container { width: 100%; overflow-x: auto; padding-bottom: 1rem; touch-action: auto; }
+    .editor-grid-row { display: flex; margin-bottom: 0.5rem; width: max-content; align-items: center; }
+    .editor-cell { width: 32px; height: 32px; border-radius: 2px; cursor: pointer; flex-shrink: 0; transition: 0.1s; position: relative; }
+    .editor-cell:hover { filter: brightness(1.3); box-shadow: 0 0 5px rgba(255,255,255,0.5); z-index: 5; }
+    .editor-cell.active { background-color: #0ea5e9; border: 1px solid #bae6fd; box-shadow: inset 0 0 10px rgba(255,255,255,0.3); }
+    .editor-cell.inactive { background-color: #1e293b; border: 1px solid #334155; }
+    .beat-mark { border-left: 2px solid #38bdf8; }
+    
+    /* 出現タイミング枠 */
+    .editor-cell.is-appear { outline: 2px solid #0ea5e9; outline-offset: 1px; z-index: 4; }
+
+    /* 選択中ハイライト */
+    .editor-cell.selecting-mark { border: 2px solid #f43f5e; box-shadow: 0 0 10px #f43f5e; animation: blink-border 0.5s infinite alternate; z-index: 10; }
+    @keyframes blink-border { 0% { border-color: #f43f5e; } 100% { border-color: #fda4af; } }
+
+    /* 再生位置（シークバー）ハイライト */
+    .editor-cell.playing-mark { background-color: #facc15 !important; border: 2px solid #fef08a !important; box-shadow: 0 0 15px rgba(250, 204, 21, 0.8) !important; z-index: 10; }
+
+    /* BPMディバイダー */
+    .bpm-divider { width: 4px; height: 32px; margin: 0 1px; cursor: pointer; position: relative; z-index: 20; flex-shrink: 0; background-color: rgba(255,255,255,0.03); border-radius: 2px; }
+    .bpm-divider:hover { background-color: rgba(248, 113, 113, 0.8); }
+    .bpm-divider.has-marker { background-color: #e11d48; width: 6px; }
+    .bpm-marker-label { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 10px; color: white; background: #e11d48; padding: 1px 4px; border-radius: 2px; font-weight: bold; pointer-events: none; z-index: 30; white-space: nowrap; }
+
+    /* 設定変更マーカー (4隅) */
+    .mod-mark { position: absolute; width: 4px; height: 4px; border-radius: 50%; box-shadow: 0 0 2px currentColor; pointer-events: none; }
+    .mod-pos { top: 2px; right: 2px; background-color: #38bdf8; color: #38bdf8; } /* 水色: 位置 */
+    .mod-time { top: 2px; left: 2px; background-color: #f43f5e; color: #f43f5e; } /* 赤色: タイミング */
+    .mod-size { bottom: 2px; left: 2px; background-color: #a3e635; color: #a3e635; } /* 黄緑色: サイズ */
+
+    @keyframes pulse-scale { 0% { transform: scale(1); } 50% { transform: scale(1.05); } 100% { transform: scale(1); } }
+    .anim-pulse { animation: pulse-scale 0.5s ease-in-out; }
+    
+    @keyframes stamp-pulse { 0% { transform: scale(0.5) rotate(0deg); opacity: 0; } 50% { transform: scale(1.2) rotate(-8deg); opacity: 1; } 100% { transform: scale(1) rotate(-6deg); opacity: 1; } }
+    .anim-stamp { animation: stamp-pulse 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+
+    /* ハイスコアバッジ飛び出し */
+    @keyframes badge-pop {
+      0% { transform: scale(0) rotate(-45deg); opacity: 0; }
+      50% { transform: scale(1.3) rotate(15deg); opacity: 1; filter: brightness(1.5); }
+      70% { transform: scale(0.9) rotate(-15deg); opacity: 1; filter: brightness(1.0); }
+      100% { transform: scale(1) rotate(-12deg); opacity: 1; }
+    }
+    .anim-badge-pop { animation: badge-pop 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+
+    .bg-grid { background-image: linear-gradient(rgba(14, 165, 233, 0.1) 1px, transparent 1px), linear-gradient(90deg, rgba(14, 165, 233, 0.1) 1px, transparent 1px); background-size: 30px 30px; }
+
+    /* リズム天国風リザルトUI */
+    .rhythm-box { background-color: #eeeeee; border: 6px solid #ecc211; border-radius: 12px; }
+    .rhythm-badge { background-color: #ecc211; border-bottom: 4px solid #b89508; color: black; }
+    .rhythm-meter-bg { background-color: #ff79c6; border: 3px solid white; box-shadow: 0 0 15px rgba(255,121,198,0.5); }
+    .rhythm-score-text { 
+      font-family: 'Press Start 2P', monospace; color: white; -webkit-text-stroke: 4px black; paint-order: stroke fill;
+      filter: drop-shadow(2px 0 0 white) drop-shadow(-2px 0 0 white) drop-shadow(0 2px 0 white) drop-shadow(0 -2px 0 white);
+    }
+    .rhythm-btn { background-color: white; color: black; border: 4px solid black; border-radius: 9999px; box-shadow: 0 6px 0 black; transition: transform 0.1s, box-shadow 0.1s; }
+    .rhythm-btn:active { transform: translateY(4px); box-shadow: 0 2px 0 black; }
+    
+    /* 位置指定エディタのグリッド */
+    #pos-editor-area {
+      background-image: linear-gradient(rgba(34, 211, 238, 0.3) 1px, transparent 1px), linear-gradient(90deg, rgba(34, 211, 238, 0.3) 1px, transparent 1px);
+      background-size: 6.25% 4.1666%; /* 初期値 16x24 グリッド */
+      background-position: -1px -1px;
+    }
+  </style>
+</head>
+<body>
+
+<div id="game-container">
+  <canvas id="game-canvas" width="800" height="600"></canvas>
+  <canvas id="title-bg-canvas" width="800" height="600" class="pointer-events-none"></canvas>
+
+  <!-- タイトル画面 -->
+  <div id="title-screen" class="ui-layer screen" style="background: transparent; backdrop-filter: none;">
+    <div class="relative z-10 flex flex-col items-center justify-center w-full h-full pb-10">
+      <h1 class="title-logo text-center">シューティング</h1>
+      
+      <div class="flex flex-col w-full max-w-xs space-y-2 mt-8 bg-slate-900/80 p-5 rounded-lg border border-cyan-800 shadow-[0_0_15px_rgba(8,145,178,0.5)] backdrop-blur-md">
+        <button class="btn btn-green py-2" onclick="startGame('easy')">イージー (BPM 100)</button>
+        <button class="btn py-2" onclick="startGame('normal')">ノーマル (BPM 120)</button>
+        <button class="btn btn-red py-2" onclick="startGame('hard')">ハード (BPM 140)</button>
+        <div class="w-full h-px bg-cyan-900 my-2"></div>
+        <button class="btn bg-gray-800 border-gray-600 shadow-[0_0_10px_rgba(0,0,0,0.5)] text-sm" onclick="showScreen('editor-screen')">ステージエディタ</button>
+        <button class="btn bg-indigo-900 border-indigo-700 shadow-[0_0_10px_rgba(0,0,0,0.5)] text-sm" onclick="showScreen('simulator-screen')">シミュレーター</button>
+      </div>
+      <div class="mt-6 text-xs text-cyan-300 font-bold bg-black/70 px-4 py-1.5 rounded border border-cyan-800 shadow-[0_0_10px_rgba(6,182,212,0.3)] tracking-wider">タップ または SPACEキー: 撃つ / ESC: 一時停止</div>
+    </div>
+  </div>
+
+  <!-- シミュレーター画面 -->
+  <div id="simulator-screen" class="ui-layer screen hidden justify-start pt-10 bg-slate-950/95" style="backdrop-filter: blur(8px);">
+    <h2 class="text-3xl text-indigo-400 mb-8 italic tracking-widest font-black" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);">シミュレーター</h2>
+    
+    <div class="bg-slate-900 p-6 rounded border border-indigo-900 w-full max-w-md shadow-[0_0_20px_rgba(79,70,229,0.2)] flex flex-col gap-6">
+      <div>
+        <label class="text-indigo-400 text-sm font-bold block mb-2">1. 譜面ファイル (.json)</label>
+        <input type="file" id="sim-chart-input" accept=".json,.txt,.cbs" onchange="handleSimChartUpload(event)" class="w-full text-sm text-gray-400 file:bg-indigo-900 file:text-white file:border-0 file:py-2 file:px-4 file:rounded file:cursor-pointer hover:file:bg-indigo-800 transition-colors">
+        <div id="sim-chart-status" class="text-xs mt-1 text-gray-500">未選択</div>
+      </div>
+      <div>
+        <label class="text-indigo-400 text-sm font-bold block mb-2">2. 音源ファイル (任意)</label>
+        <input type="file" id="sim-audio-input" accept="audio/*" onchange="handleSimAudioUpload(event)" class="w-full text-sm text-gray-400 file:bg-indigo-900 file:text-white file:border-0 file:py-2 file:px-4 file:rounded file:cursor-pointer hover:file:bg-indigo-800 transition-colors">
+      </div>
+      <div>
+        <label class="text-indigo-400 text-sm font-bold block mb-2">3. オフセット微調整 (秒)</label>
+        <input type="number" id="sim-offset-input" value="0.0" step="0.01" class="w-full bg-slate-950 border border-indigo-800 text-white p-2 rounded text-sm outline-none focus:border-indigo-400 transition-colors">
+        <div class="text-[10px] mt-1 text-gray-500">譜面自体の設定に加算されます。音が遅い場合はプラス、早い場合はマイナス。</div>
+      </div>
+      <button class="btn bg-indigo-600 border-indigo-400 py-3 mt-4 text-lg w-full" onclick="startSimulator()">プレイ開始</button>
+    </div>
+    <button class="btn bg-slate-700 border-slate-500 py-2 px-6 mt-8" onclick="showScreen('title-screen')">戻る</button>
+  </div>
+
+  <!-- ステージ作成画面 -->
+  <div id="editor-screen" class="ui-layer screen hidden justify-start pt-6 bg-slate-950/95" style="backdrop-filter: blur(8px);">
+    
+    <!-- タイミング選択時のオーバーレイ -->
+    <div id="timing-select-overlay" class="hidden absolute top-4 left-1/2 transform -translate-x-1/2 z-50 bg-pink-600 text-white px-6 py-3 rounded-full font-bold shadow-[0_0_15px_rgba(244,63,94,0.5)] flex items-center gap-4 border border-pink-400">
+      <span class="text-sm">出現タイミングとなるマスをクリックしてください</span>
+      <button class="bg-black/30 hover:bg-black/50 rounded-full px-4 py-1 text-xs transition-colors border border-white/20" onclick="cancelTimingSelect()">キャンセル</button>
+    </div>
+
+    <div class="flex justify-between items-center w-full max-w-3xl mb-2">
+      <h2 class="text-2xl text-cyan-400 italic tracking-widest font-black" style="text-shadow: 0 0 10px rgba(34,211,238,0.5);">ステージエディタ</h2>
+      <div class="flex gap-2">
+        <label class="btn bg-slate-800 border-slate-600 py-1 px-3 text-xs m-0 cursor-pointer">
+          読込<input type="file" accept=".json,.txt,.cbs" class="hidden" onchange="importChart(event)">
+        </label>
+        <button class="btn bg-cyan-800 border-cyan-600 py-1 px-3 text-xs m-0" onclick="exportChart()">保存</button>
+      </div>
+    </div>
+    
+    <div class="flex flex-col gap-3 mb-2 bg-slate-900 p-3 rounded border border-cyan-900 w-full max-w-3xl shadow-inner overflow-y-auto max-h-[30vh]">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex space-x-4">
+          <div class="flex items-center space-x-1">
+            <label class="text-cyan-500 text-xs whitespace-nowrap font-bold">基本BPM:</label>
+            <input type="number" id="edit-bpm" value="120" class="w-16 bg-slate-950 border border-cyan-800 text-white p-1 rounded text-center text-xs outline-none focus:border-cyan-400 transition-colors">
+          </div>
+          <div class="flex items-center space-x-1">
+            <label class="text-cyan-500 text-xs whitespace-nowrap font-bold">開始ズレ(秒):</label>
+            <input type="number" id="edit-offset" value="0.0" step="0.1" class="w-16 bg-slate-950 border border-cyan-800 text-white p-1 rounded text-center text-xs outline-none focus:border-cyan-400 transition-colors">
+          </div>
+        </div>
+        <div class="flex items-center space-x-1 flex-1 min-w-[200px] justify-end">
+          <label class="text-cyan-500 text-xs whitespace-nowrap font-bold">音楽ファイル:</label>
+          <input type="file" id="edit-audio" accept="audio/*" onchange="handleAudioUpload(event)" class="text-[10px] text-gray-400 w-full max-w-[200px] file:bg-cyan-900 file:text-white file:border-0 file:py-1 file:px-2 file:rounded file:cursor-pointer truncate hover:file:bg-cyan-800 transition-colors">
+        </div>
+      </div>
+      <div class="grid grid-cols-3 gap-2 w-full mt-1">
+        <div class="flex flex-col gap-1">
+          <input type="text" id="edit-rank-high" placeholder="高評価スタンプ" class="bg-slate-950 border border-cyan-800 text-pink-400 font-bold p-1 rounded text-xs w-full outline-none focus:border-cyan-400" value="ハイレベル">
+          <input type="text" id="edit-com-high-1" placeholder="高評価 (1文目)" class="bg-slate-950 border border-cyan-800 text-white p-1 rounded text-[10px] w-full outline-none focus:border-cyan-400">
+          <input type="text" id="edit-com-high-2" placeholder="高評価 (2文目)" class="bg-slate-950 border border-cyan-800 text-white p-1 rounded text-[10px] w-full outline-none focus:border-cyan-400">
+        </div>
+        <div class="flex flex-col gap-1">
+          <input type="text" id="edit-rank-mid" placeholder="中評価スタンプ" class="bg-slate-950 border border-cyan-800 text-emerald-400 font-bold p-1 rounded text-xs w-full outline-none focus:border-cyan-400" value="平凡">
+          <input type="text" id="edit-com-mid-1" placeholder="中評価 (1文目)" class="bg-slate-950 border border-cyan-800 text-white p-1 rounded text-[10px] w-full outline-none focus:border-cyan-400">
+          <input type="text" id="edit-com-mid-2" placeholder="中評価 (2文目)" class="bg-slate-950 border border-cyan-800 text-white p-1 rounded text-[10px] w-full outline-none focus:border-cyan-400">
+        </div>
+        <div class="flex flex-col gap-1">
+          <input type="text" id="edit-rank-low" placeholder="低評価スタンプ" class="bg-slate-950 border border-cyan-800 text-blue-400 font-bold p-1 rounded text-xs w-full outline-none focus:border-cyan-400" value="やりなおし">
+          <input type="text" id="edit-com-low-1" placeholder="低評価 (1文目)" class="bg-slate-950 border border-cyan-800 text-white p-1 rounded text-[10px] w-full outline-none focus:border-cyan-400">
+          <input type="text" id="edit-com-low-2" placeholder="低評価 (2文目)" class="bg-slate-950 border border-cyan-800 text-white p-1 rounded text-[10px] w-full outline-none focus:border-cyan-400">
+        </div>
+      </div>
+    </div>
+    
+    <!-- エディタコントロール (モード切替・再生) -->
+    <div class="flex items-center justify-between bg-slate-900 p-2 rounded border border-cyan-900 mb-2 w-full max-w-3xl shadow-[0_0_10px_rgba(6,182,212,0.1)] shrink-0">
+      <div class="flex space-x-2">
+        <button id="btn-mode-edit" class="btn text-xs py-1 px-3 m-0 bg-cyan-600 border-cyan-400" onclick="setEditorMode('edit')">編集</button>
+        <button id="btn-mode-seek" class="btn text-xs py-1 px-3 m-0 bg-slate-700 border-slate-500" onclick="setEditorMode('seek')">選択 (再生位置)</button>
+      </div>
+      <div class="flex space-x-2 items-center">
+        <button class="btn bg-slate-700 border-slate-500 py-1 px-3 text-xs m-0" onclick="resetEditorPlay()">最初へ</button>
+        <button id="btn-editor-play" class="btn bg-green-700 border-green-500 py-1 px-3 text-xs m-0 w-32 flex justify-center" onclick="toggleEditorPlay()">エディタで再生</button>
+      </div>
+    </div>
+
+    <div class="flex justify-between w-full max-w-3xl px-2 items-end mb-2 shrink-0">
+      <div id="editor-help-text" class="text-[11px] text-gray-300 w-full leading-tight transition-all duration-300"></div>
+      <button class="bg-indigo-600/80 hover:bg-indigo-500 text-white px-3 py-1 rounded text-xs border border-indigo-400 transition-colors whitespace-nowrap ml-2 shrink-0" onclick="undo()">元に戻す</button>
+    </div>
+
+    <!-- ノーツ詳細設定パネル (右クリックで表示) -->
+    <div id="note-details-panel" class="hidden relative flex flex-col md:flex-row gap-4 bg-slate-900 p-4 rounded border-2 border-indigo-500 w-full max-w-3xl mb-2 shadow-[0_0_15px_rgba(99,102,241,0.3)] shrink-0">
+      <button class="absolute top-2 right-2 text-gray-400 hover:text-white hover:bg-slate-800 rounded-full w-6 h-6 flex items-center justify-center transition-colors" onclick="closeNotePanel()">✖</button>
+      
+      <div class="relative w-full max-w-[200px] aspect-[4/3] bg-black border border-cyan-700 cursor-crosshair mx-auto md:mx-0 overflow-hidden shrink-0" id="pos-editor-area" onmousedown="handlePosEditorClick(event)">
+        <div id="pos-editor-marker" class="absolute w-6 h-6 border-2 border-red-500 rounded-full transform -translate-x-1/2 -translate-y-1/2 pointer-events-none flex items-center justify-center bg-red-500/30">
+          <div class="w-1 h-1 bg-white rounded-full"></div>
+        </div>
+      </div>
+      
+      <div class="flex flex-col gap-3 justify-center flex-1">
+        <div class="text-cyan-400 text-sm font-bold border-b border-cyan-900 pb-1">ノーツ詳細設定</div>
+        
+        <!-- 位置設定 -->
+        <div class="flex flex-wrap gap-2 items-center">
+          <span class="text-xs text-gray-300 w-12 text-right"><span class="text-[#38bdf8] mr-1">●</span>位置:</span>
+          <div class="flex items-center gap-1 bg-slate-950 px-1.5 py-0.5 rounded border border-slate-700" title="グリッドの分割数">
+             <input type="number" id="grid-split-x" value="16" min="1" max="64" class="w-8 bg-transparent text-white text-[10px] text-center outline-none" onchange="updateGridSplit()">
+             <span class="text-[10px] text-gray-500">x</span>
+             <input type="number" id="grid-split-y" value="24" min="1" max="64" class="w-8 bg-transparent text-white text-[10px] text-center outline-none" onchange="updateGridSplit()">
+          </div>
+          <button class="btn bg-slate-700 border-slate-500 py-1 px-3 text-[10px] m-0" onclick="snapPos('center')">中央</button>
+          <button class="btn bg-slate-700 border-slate-500 py-1 px-3 text-[10px] m-0" onclick="mirrorPos()">反転</button>
+          <button class="btn bg-slate-800 border-slate-600 py-1 px-3 text-[10px] m-0 text-gray-400" onclick="resetPos()">自動計算</button>
+        </div>
+
+        <!-- タイミング設定 -->
+        <div class="flex flex-wrap gap-2 items-center">
+          <span class="text-xs text-gray-300 w-12 text-right"><span class="text-[#f43f5e] mr-1">●</span>出現:</span>
+          <button id="btn-timing-select" class="btn bg-slate-700 border-slate-500 py-1 px-3 text-[10px] m-0" onclick="toggleTimingSelect()">マスを選択して指定</button>
+          <span id="timing-status-text" class="text-[10px] text-gray-400"></span>
+          <button class="btn bg-slate-800 border-slate-600 py-1 px-3 text-[10px] m-0 text-gray-400" onclick="resetTiming()">元に戻す</button>
+        </div>
+
+        <!-- サイズ設定 -->
+        <div class="flex flex-wrap gap-2 items-center">
+          <span class="text-xs text-gray-300 w-12 text-right"><span class="text-[#a3e635] mr-1">●</span>サイズ:</span>
+          <input type="range" id="note-size-slider" min="0.5" max="3.0" step="0.1" value="1.0" class="w-32" oninput="updateNoteSize(this.value)">
+          <span id="note-size-val" class="text-xs text-white w-6 font-bold">1.0</span>
+          <button class="btn bg-slate-800 border-slate-600 py-1 px-3 text-[10px] m-0 text-gray-400" onclick="resetSize()">リセット</button>
+        </div>
+      </div>
+    </div>
+    
+    <div class="editor-container border-y border-cyan-900 py-4 bg-black/60 shadow-inner flex-1" id="editor-grid-container"></div>
+    
+    <div class="flex space-x-4 mt-3 justify-center w-full shrink-0">
+      <button class="btn bg-slate-800 border-slate-600 py-1.5 px-3 text-xs m-1" onclick="addMeasure()">+ 末尾に小節を追加</button>
+    </div>
+    
+    <div class="flex w-full max-w-3xl justify-between mt-2 px-2 shrink-0">
+      <button class="btn bg-slate-700 border-slate-500 py-2 px-4 text-sm" onclick="showScreen('title-screen')">戻る</button>
+      <button class="btn btn-green py-2 px-6 text-sm whitespace-nowrap" onclick="startEditorGame(false)">ここからテストプレイ</button>
+    </div>
+  </div>
+
+  <!-- プレイ中UI -->
+  <div id="play-ui" class="absolute top-0 left-0 w-full p-4 pointer-events-none hidden flex justify-between z-20">
+    <div class="hidden">SCORE: <span id="ui-score" class="text-white">0</span></div>
+    <div class="hidden">COMBO: <span id="ui-combo" class="text-white">0</span></div>
+  </div>
+
+  <div id="center-message" class="absolute inset-0 flex items-center justify-center pointer-events-none z-30 hidden">
+    <div id="center-text" class="retro-font text-7xl text-white drop-shadow-[0_0_20px_rgba(56,189,248,0.8)]"></div>
+  </div>
+
+  <!-- 一時停止モーダル -->
+  <div id="pause-modal" class="absolute inset-0 bg-black/80 z-40 hidden flex items-center justify-center backdrop-blur-sm">
+    <div class="bg-slate-900 border-2 border-cyan-500 p-8 rounded flex flex-col items-center shadow-[0_0_30px_rgba(6,182,212,0.4)]">
+      <h2 id="pause-title" class="text-3xl text-white font-black mb-6 tracking-widest italic">PAUSE</h2>
+      <button id="btn-resume" class="btn btn-green w-56 mb-3" onclick="resumeGame()">再開 (ESC)</button>
+      <button id="btn-retry" class="btn bg-amber-600 border-amber-500 w-56 mb-3" onclick="retryGame()">リトライ</button>
+      <button class="btn bg-slate-700 border-slate-600 w-56" onclick="quitGame()">終了して戻る</button>
+    </div>
+  </div>
+
+  <!-- リザルト画面 -->
+  <div id="result-screen" class="ui-layer screen hidden" style="background-color: #030514;">
+    <div class="absolute inset-0" style="background: radial-gradient(circle at center, #1e2548 0%, #030514 80%);"></div>
+    
+    <div class="relative z-10 w-full max-w-lg flex flex-col items-center pt-10">
+      
+      <!-- メッセージボックス -->
+      <div id="result-message-box" class="w-11/12 rhythm-box p-6 pt-8 relative shadow-2xl opacity-0 transform translate-y-4 transition-all duration-300">
+        <div class="absolute -top-5 left-1/2 transform -translate-x-1/2 rhythm-badge font-black px-6 py-1.5 rounded-lg text-sm shadow whitespace-nowrap flex items-center gap-2">
+          レポートから一言
+          <div class="bg-black text-white rounded-full w-5 h-5 flex items-center justify-center text-[10px]">A</div>
+        </div>
+        <div id="result-comment" class="w-full flex flex-col mt-2 min-h-[6rem] opacity-0 transition-opacity duration-300 font-['M_PLUS_1p'] text-black">
+          <div id="res-com-line1" class="text-xl font-black text-center h-[3rem] w-full flex items-center justify-center px-2 leading-tight overflow-hidden"></div>
+          <div id="res-com-line2" class="text-xl font-black text-center h-[3rem] w-full flex items-center justify-center px-2 leading-tight overflow-hidden"></div>
+        </div>
+      </div>
+      
+      <!-- メーター -->
+      <div id="result-meter-container" class="w-10/12 mt-16 relative opacity-0 transition-opacity duration-300 flex items-center">
+        <!-- ギザギザバッジ -->
+        <div id="result-highscore-badge" class="absolute -left-8 z-20 flex items-center justify-center w-16 h-16 bg-[#f1c40f] transform -rotate-12 drop-shadow-md opacity-0 scale-0" style="clip-path: polygon(50% 0%, 61% 16%, 80% 10%, 82% 29%, 98% 35%, 89% 52%, 98% 69%, 80% 74%, 80% 93%, 61% 85%, 50% 100%, 39% 85%, 20% 93%, 20% 74%, 2% 69%, 11% 52%, 2% 35%, 20% 29%, 20% 10%, 39% 16%);">
+          <div class="text-[#c0392b] text-[11px] font-black leading-tight text-center mt-0.5 font-['M_PLUS_1p']">ハイ<br>スコア</div>
+        </div>
+        
+        <div class="w-full rhythm-meter-bg rounded-full p-1.5 ml-4 relative">
+          <div class="w-full h-12 bg-black rounded-full relative overflow-hidden flex items-center justify-center">
+            <!-- 境界線 60% 平凡 -->
+            <div class="absolute left-[60%] top-0 bottom-0 w-[3px] bg-white z-10 opacity-80" style="box-shadow: 0 0 5px white;"></div>
+            <div class="absolute left-[60%] top-1 text-[9px] text-white font-bold z-10 -ml-3">OK</div>
+            <!-- 境界線 80% ハイレベル -->
+            <div class="absolute left-[80%] top-0 bottom-0 w-[3px] bg-[#f1c40f] z-10 opacity-80" style="box-shadow: 0 0 5px #f1c40f;"></div>
+            <div class="absolute left-[80%] top-1 text-[9px] text-[#f1c40f] font-bold z-10 -ml-3">HI</div>
+
+            <div id="result-meter-fill" class="absolute top-0 left-0 h-full w-full transition-none" style="background: linear-gradient(to right, #00c3ff 0%, #00c3ff 60%, #10b981 60%, #10b981 80%, #f43f5e 80%, #f43f5e 100%); clip-path: inset(0 100% 0 0);"></div>
+            <span id="result-score-num" class="rhythm-score-text text-4xl relative z-20 mt-1">0</span>
+          </div>
+        </div>
+      </div>
+      
+      <!-- スタンプ -->
+      <div id="result-rank-container" class="mt-12 h-32 flex items-center justify-center w-full relative">
+        <div id="result-rank-stamp" class="hidden text-5xl font-black font-['M_PLUS_1p'] italic transform -rotate-6"></div>
+      </div>
+    </div>
+    
+    <div class="absolute bottom-8 w-full flex flex-col items-center gap-4 z-20">
+      <div id="result-details" class="flex space-x-6 text-xs font-bold text-white/50 hidden">
+        <div>PERFECT: <span id="res-perfect">0</span></div>
+        <div>GOOD: <span id="res-good">0</span></div>
+        <div>MISS: <span id="res-miss">0</span></div>
+      </div>
+      
+      <button id="result-back-btn" class="hidden rhythm-btn px-10 py-3 font-black text-lg font-['M_PLUS_1p'] tracking-wide" onclick="quitGame()">タイトルへもどる</button>
+    </div>
+  </div>
+
+  <!-- BPM変更用モーダル -->
+  <div id="bpm-modal" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center backdrop-blur-sm">
+    <div class="bg-slate-900 border border-cyan-500 p-6 rounded shadow-[0_0_20px_rgba(6,182,212,0.3)] w-72">
+      <h3 class="text-white text-lg font-bold mb-4 text-center tracking-widest">BPMを変更</h3>
+      <input type="number" id="modal-bpm-input" class="w-full p-3 mb-6 rounded bg-slate-950 text-white border border-slate-700 text-center font-bold text-xl outline-none focus:border-cyan-500">
+      <div class="flex gap-3">
+        <button class="btn bg-slate-700 border-slate-600 flex-1 py-2 m-0" onclick="closeBpmModal()">キャンセル</button>
+        <button class="btn btn-green flex-1 py-2 m-0" onclick="applyBpmModal()">適用</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+class SimpleSynth {
+  constructor() { this.ctx = null; this.noiseBuffer = null; this.masterGain = null; this.buffers = {}; }
+  init() {
+    if (!this.ctx) {
+      this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      this.masterGain = this.ctx.createGain(); this.masterGain.gain.value = 0.8; this.masterGain.connect(this.ctx.destination);
+      const bSize = this.ctx.sampleRate * 2; this.noiseBuffer = this.ctx.createBuffer(1, bSize, this.ctx.sampleRate);
+      const out = this.noiseBuffer.getChannelData(0); for (let i=0; i<bSize; i++) out[i] = Math.random() * 2 - 1;
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+  }
+  playOsc(type, f0, f1, t, dur, v0, v1=0.01) {
+    if(!this.ctx || t < this.ctx.currentTime) return;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t);
+    if(f1) o.frequency.exponentialRampToValueAtTime(f1, t+dur);
+    g.gain.setValueAtTime(v0, t); g.gain.exponentialRampToValueAtTime(v1, t+dur);
+    o.connect(g); g.connect(this.masterGain); o.start(t); o.stop(t+dur);
+  }
+  playNoise(f0, f1, type, t, dur, vol) {
+    if(!this.ctx || !this.noiseBuffer || t < this.ctx.currentTime) return;
+    const s = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+    s.buffer = this.noiseBuffer; f.type = type; f.frequency.setValueAtTime(f0, t);
+    if(f1) f.frequency.exponentialRampToValueAtTime(f1, t+dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.01, t+dur);
+    s.connect(f); f.connect(g); g.connect(this.masterGain); s.start(t); s.stop(t+dur);
+  }
+  playKick(t) { this.playOsc('sine', 100, 0.01, t, 0.3, 1.0); }
+  playSnare(t) { this.playOsc('triangle', 250, 100, t, 0.15, 0.5); this.playNoise(3000, 1000, 'lowpass', t, 0.2, 0.4); }
+  playHat(t) { this.playNoise(8000, null, 'highpass', t, 0.05, 0.2); }
+  playBass(t, f, dur) { this.playOsc('sawtooth', f, f, t, dur, 0.3, 0.01); this.playOsc('sine', f, f, t, dur, 0.5, 0.01); }
+  playChord(t, freqs, dur) {
+    if(!this.ctx || t < this.ctx.currentTime) return;
+    freqs.forEach(f => {
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = 'sawtooth'; o.frequency.value = f; g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.04, t + 0.05); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      const filter = this.ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.setValueAtTime(1500, t); filter.frequency.exponentialRampToValueAtTime(300, t + dur);
+      o.connect(filter); filter.connect(g); g.connect(this.masterGain); o.start(t); o.stop(t + dur);
+    });
+  }
+  playAppearSound(t) { this.playOsc('square', 1600, 200, t, 0.15, 0.2); }
+  playShoot(t) { this.playOsc('sine', 1500, 600, t, 0.08, 0.4); }
+  playExplosion(t) { 
+    this.playNoise(1000, 50, 'lowpass', t, 0.35, 0.8);
+    this.playNoise(4000, 2000, 'bandpass', t, 0.1, 0.4); // 高音クラッシュ
+    this.playOsc('square', 80, 20, t, 0.2, 0.5, 0.01); // 低音強調
+  }
+  playTick(t) { this.playOsc('sine', 1200, null, t, 0.05, 0.1); }
+  playMeterTick(t, freq) { this.playOsc('square', freq, freq, t, 0.03, 0.1, 0.01); }
+  playResultDone(t) {
+    const freqs = [261.63, 329.63, 392.00, 523.25]; // C, E, G, C
+    freqs.forEach(f => {
+      if(!this.ctx) return;
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain(), filter = this.ctx.createBiquadFilter();
+      o.type = 'sawtooth'; o.frequency.value = f;
+      filter.type = 'lowpass'; filter.frequency.setValueAtTime(4000, t); filter.frequency.exponentialRampToValueAtTime(500, t + 0.3);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.4, t + 0.02); g.gain.exponentialRampToValueAtTime(0.01, t + 0.6);
+      o.connect(filter); filter.connect(g); g.connect(this.masterGain);
+      o.start(t); o.stop(t + 0.6);
+    });
+    this.playNoise(4000, 1000, 'lowpass', t, 0.2, 0.4);
+    this.playOsc('sine', 200, 50, t, 0.4, 0.6, 0.01);
+  }
+  playCountdownTone(t, isGo) { this.playOsc('square', isGo?1760:880, isGo?1760:880, t, isGo?0.2:0.1, 0.5); }
+}
+const synth = new SimpleSynth();
+
+const drawVirusCharacter = (c, x, y, sc, rot) => {
+  c.save(); c.translate(x, y); c.scale(sc, sc); 
+  if (rot) c.rotate(rot);
+
+  c.lineWidth = 2.5;
+  c.strokeStyle = '#111827';
+  c.lineJoin = 'round';
+
+  const drawSpike = (sx, sy, rotAngle) => {
+     c.save(); c.translate(sx, sy); c.rotate(rotAngle);
+     c.fillStyle = '#4b5563'; 
+     c.beginPath(); c.moveTo(-8, 0); c.lineTo(8, 0); c.lineTo(2, -13); c.quadraticCurveTo(0, -16, -2, -13); 
+     c.closePath(); c.fill(); c.stroke();
+     c.fillStyle = '#d1d5db'; 
+     c.beginPath(); c.moveTo(-4, -1); c.lineTo(4, -1); c.lineTo(1, -9); c.quadraticCurveTo(0, -11, -1, -9); 
+     c.closePath(); c.fill();
+     c.restore();
+  };
+  drawSpike(-13, -13, -Math.PI/4); drawSpike(13, -13, Math.PI/4);  
+  drawSpike(-13, 13, -Math.PI/4*3); drawSpike(13, 13, Math.PI/4*3);  
+
+  c.fillStyle = '#f9fafb';
+  c.beginPath(); c.arc(0, 0, 18, 0, Math.PI*2); c.fill(); c.stroke();
+  c.beginPath(); c.arc(0, -17, 7, Math.PI, 0); c.fill(); c.stroke();
+  c.beginPath(); c.moveTo(-7, -17); c.lineTo(7, -17); c.stroke();
+
+  c.fillStyle = '#4b5563'; c.lineWidth = 1.5;
+  const drawCross = (cx, cy) => {
+     const s = 1.6;
+     c.beginPath(); c.moveTo(cx-2.5*s, cy-1*s); c.lineTo(cx-1*s, cy-1*s);
+     c.lineTo(cx-1*s, cy-2.5*s); c.lineTo(cx+1*s, cy-2.5*s);
+     c.lineTo(cx+1*s, cy-1*s); c.lineTo(cx+2.5*s, cy-1*s);
+     c.lineTo(cx+2.5*s, cy+1*s); c.lineTo(cx+1*s, cy+1*s);
+     c.lineTo(cx+1*s, cy+2.5*s); c.lineTo(cx-1*s, cy+2.5*s);
+     c.lineTo(cx-1*s, cy+1*s); c.lineTo(cx-2.5*s, cy+1*s); c.closePath();
+     c.fill(); c.stroke();
+  };
+  drawCross(-7, -3); drawCross(7, -3);
+
+  c.beginPath(); c.moveTo(-6, 6); c.lineTo(-6, 10); c.lineTo(6, 10); c.lineTo(6, 6); 
+  c.lineWidth = 3; c.stroke();
+  c.restore();
+};
+
+class TitleBg {
+  constructor(canvas) { this.ctx = canvas.getContext('2d'); this.cw = canvas.width; this.ch = canvas.height; this.t = 0; }
+  updateAndDraw() {
+    this.t += 0.03; const c = this.ctx;
+    let g = c.createLinearGradient(0, 0, 0, this.ch);
+    g.addColorStop(0, '#020617'); g.addColorStop(0.5, '#0f172a'); g.addColorStop(1, '#1e1b4b');
+    c.fillStyle = g; c.fillRect(0, 0, this.cw, this.ch);
+
+    c.save(); c.translate(this.cw/2, this.ch/2);
+    c.strokeStyle = 'rgba(14, 165, 233, 0.3)'; c.lineWidth = 1.5;
+    const perspective = 350;
+    for (let z = 10; z < 1000; z += 50) {
+      let zPos = (z - (this.t * 60) % 50); if(zPos < 10) continue;
+      let scale = perspective / zPos; let y = scale * 120; if (y > this.ch/2) continue;
+      c.globalAlpha = Math.min(1, zPos / 200) * (1 - zPos/1000);
+      c.beginPath(); c.moveTo(-this.cw * scale, y); c.lineTo(this.cw * scale, y); c.stroke();
+    }
+    for (let x = -600; x <= 600; x += 60) {
+      c.globalAlpha = 1 - Math.abs(x)/800;
+      c.beginPath(); c.moveTo(x * (perspective / 10), 0); c.lineTo(x * (perspective / 1000), 120 * (perspective / 1000)); c.stroke();
+    }
+    c.restore();
+
+    c.fillStyle = '#38bdf8';
+    for(let i=0; i<40; i++) {
+      let px = (Math.sin(this.t*1.5 + i*13) * this.cw/2) + this.cw/2;
+      let py = (Math.cos(this.t*0.8 + i*7) * this.ch/2) + this.ch/2;
+      c.globalAlpha = (Math.sin(this.t*3 + i) + 1) / 2 * 0.6;
+      c.beginPath(); c.arc(px, py, 1.5, 0, Math.PI*2); c.fill();
+    }
+    c.globalAlpha = 1.0;
+
+    let virusY = this.ch / 2 - 130 + Math.sin(this.t * 2) * 15;
+    drawVirusCharacter(c, this.cw/2, virusY, 4.0, Math.sin(this.t) * 0.1);
+    drawVirusCharacter(c, this.cw/2 - 180, virusY + 40, 1.8, Math.sin(this.t + 1) * 0.2);
+    drawVirusCharacter(c, this.cw/2 + 180, virusY + 40, 1.8, Math.sin(this.t + 2) * 0.2);
+  }
+}
+
+const parseStr = (str, bpm) => {
+  const ms = [];
+  str.trim().split('\n').forEach(l => {
+    const c = l.replace(/\s+/g,'').split('');
+    if(c.length) ms.push({ res: c.length, notes: c.map(x => ({ active: x==='X', offset: 4.0, scale: 1.0 })) });
+  });
+  return { measures: ms, bpmMarkers: {}, offset: 0 };
+};
+
+const LEVELS = {
+  easy: { bpm: 100, pattern: `.... .... .... ....\n.... .... .... ....\nX... X... X... X...\n.... .... .... ....\nX... X... X... X...\n.... .... .... ....\nX... .... X... ....\n.... .... .... ....\nX... X... X... ....\n.... .... .... ....\nX.X. X... X.X. X...\n.... .... .... ....\nX... X... X... X...\n.... .... .... ....\nX.X. X.X. X... ....\n.... .... .... ....` },
+  normal: { bpm: 120, pattern: `.... .... .... ....\n.... .... .... ....\nX... X... X... X...\n.... .... .... ....\nX.X. X... X.X. X...\n.... .... .... ....\nX.X. X.X. X.X. X...\n.... .... .... ....\nX... .... X... ....\n.... .... .... ....\nXX.. X... XX.. X...\n.... .... .... ....\nXXXX XXXX X... ....\n.... .... .... ....\nXXXX XXXX X.X. X...\n.... .... .... ....` },
+  hard: { bpm: 140, pattern: `.... .... .... ....\n.... .... .... ....\nX... X... X... X...\n.... .... .... ....\nX.XX X.X. X.XX X.X.\n.... .... .... ....\nX.X. X.X. X.X. X.X.\n.... .... .... ....\nX..X X..X X..X X..X\n.... .... .... ....\nX.X. XX.X X.X. XX.X\n.... .... .... ....\nXXXX XXXX XXXX XXXX\n.... .... .... ....\nXX.X XX.X XX.X XX.X\n.... .... .... ....` }
+};
+
+class GameEngine {
+  constructor(canvas) {
+    this.ctx = canvas.getContext('2d'); this.cw = canvas.width; this.ch = canvas.height;
+    this.targetY = this.ch - 100; this.playerX = this.cw / 2;
+    this.stars = [];
+    for(let i=0; i<100; i++) this.stars.push({x: Math.random()*this.cw, y: Math.random()*this.ch, size: Math.random()*1.5+0.5, s: Math.random()*0.8+0.2});
+    this.state = 'init';
+    this.particles = []; this.enemies = []; this.screenShake = 0; this.pAnim = 0;
+    this.shootAnim = 0;
+  }
+
+  getTimeByBeat(beatMap, tgtBeat) {
+    if(!beatMap.length) return 0;
+    if(tgtBeat < beatMap[0].beat) return beatMap[0].time + (tgtBeat - beatMap[0].beat) * (60 / beatMap[0].bpm);
+    for(let i=0; i<beatMap.length-1; i++) {
+      let b1=beatMap[i], b2=beatMap[i+1];
+      if(tgtBeat>=b1.beat && tgtBeat<b2.beat) return b1.time + (b2.time-b1.time) * ((tgtBeat-b1.beat)/(b2.beat-b1.beat));
+    }
+    let l1=beatMap[beatMap.length-2], l2=beatMap[beatMap.length-1];
+    return l2.time + (tgtBeat-l2.beat) * ((l2.time-l1.time)/(l2.beat-l1.beat));
+  }
+  
+  getBeatByTime(beatMap, t) {
+    if(!beatMap.length) return 0;
+    if(t <= beatMap[0].time) return beatMap[0].beat + (t - beatMap[0].time) * (beatMap[0].bpm / 60);
+    for(let i=0; i<beatMap.length-1; i++) {
+      let b1=beatMap[i], b2=beatMap[i+1];
+      if(t>=b1.time && t<b2.time) return b1.beat + (b2.beat-b1.beat) * ((t-b1.time)/(b2.time-b1.time));
+    }
+    let l1=beatMap[beatMap.length-2], l2=beatMap[beatMap.length-1];
+    return l2.beat + (t-l2.time) * ((l2.beat-l1.beat)/(l2.time-l1.time));
+  }
+
+  buildTimeline(data, baseBpm) {
+    let events = [], beatMap = [], t = 0, curBpm = baseBpm, curBeat = 0;
+    
+    for (let m=0; m<data.measures.length; m++) {
+      const res = data.measures[m].res; const stepBeat = 4 / res;
+      for (let s=0; s<res; s++) {
+        const mk = `${m}_${s}`; if(data.bpmMarkers[mk]) curBpm = data.bpmMarkers[mk];
+        if (s % (res/4) === 0 || s===0) beatMap.push({ beat: curBeat, time: t, bpm: curBpm, isBeat: true });
+        
+        const note = data.measures[m].notes[s];
+        if (note.active) {
+          const hitBeat = curBeat;
+          const appearBeat = hitBeat - note.offset;
+          events.push({ hitBeat, hitTime: t, appearBeat, state: 'waiting', measureId: m, sI: s, scale: note.scale !== undefined ? note.scale : 1.0 });
+        }
+        t += (60/curBpm) * stepBeat; curBeat += stepBeat;
+      }
+    }
+    for(let i=0; i<4; i++) { beatMap.push({ beat: curBeat, time: t, bpm: curBpm, isBeat: true }); t += 60/curBpm; curBeat += 1; }
+    
+    events.forEach(ev => {
+      ev.appearTime = this.getTimeByBeat(beatMap, ev.appearBeat);
+      ev.appeared = false; ev.warped = false;
+      const note = data.measures[ev.measureId].notes[ev.sI];
+      if (note && note.x !== undefined && note.y !== undefined) {
+         ev.waitX = note.x * 800;
+         ev.waitY = note.y * 600;
+      }
+    });
+    
+    const maxM = Math.max(...events.map(e=>e.measureId||0));
+    for(let m=0; m<=maxM; m++){
+      const ens = events.filter(e=>e.measureId===m && e.waitX === undefined), c = ens.length; if(!c) continue;
+      const w = Math.min(c*100, 600), sx = 400 - w/2, pt = m%5;
+      ens.forEach((en, i) => {
+        en.waitX = c===1 ? 400 : sx + i*(w/(c-1));
+        const off = Math.abs(i - (c-1)/2);
+        en.waitY = pt===0 ? 80+off*30 : pt===1 ? 160-off*30 : pt===2 ? 110+(i%2?-30:30) : pt===3 ? 70+Math.pow(off,1.5)*20 : 120;
+      });
+    }
+    return { events, beatMap, totalTime: t, offset: data.offset || 0, audioBuf: data.audioBuffer };
+  }
+
+  start(baseBpm, pData, isPreview = false, startBeat = 0) {
+    synth.init(); if (this.audio) { this.audio.stop(); this.audio.disconnect(); }
+    this.particles = []; this.screenShake = 0; this.pAnim = 0;
+    this.stats = { perfect:0, good:0, miss:0, score:0, combo:0, maxCombo:0, total:0 };
+    this.isPreview = isPreview; this.baseBpm = baseBpm; this.customData = pData;
+    this.startBeat = startBeat;
+    
+    const parsed = this.buildTimeline(pData, baseBpm);
+    this.events = parsed.events; this.beatMap = parsed.beatMap; 
+    
+    this.startTimeSec = this.getTimeByBeat(this.beatMap, startBeat);
+    this.enemies = JSON.parse(JSON.stringify(this.events)).filter(en => en.hitTime >= this.startTimeSec);
+    this.stats.total = this.enemies.length;
+    
+    this.nextBeatIdx = 0;
+    while (this.nextBeatIdx < this.beatMap.length && this.beatMap[this.nextBeatIdx].time < this.startTimeSec) {
+      this.nextBeatIdx++;
+    }
+
+    this.customAudioBuf = parsed.audioBuf; this.offset = parsed.offset;
+    this.updateUI();
+
+    this.firstBpm = this.beatMap.length ? this.beatMap[0].bpm : baseBpm;
+    this.secPerBeat = 60 / this.firstBpm;
+    this.countdownStart = synth.ctx.currentTime + 0.5;
+    this.lastCountdownBeat = -1;
+    
+    this.state = 'countdown';
+    document.getElementById('center-message').classList.remove('hidden');
+    document.getElementById('center-text').innerText = '';
+  }
+
+  pause() {
+    if(this.state !== 'playing' && this.state !== 'countdown' && this.state !== 'preview') return;
+    this.prevState = this.state; this.state = 'paused';
+    if(synth.ctx.state === 'running') synth.ctx.suspend();
+    document.getElementById('pause-modal').classList.remove('hidden');
+  }
+  
+  resume() {
+    if(this.state !== 'paused') return;
+    this.state = this.prevState;
+    if(synth.ctx.state === 'suspended') synth.ctx.resume();
+    document.getElementById('pause-modal').classList.add('hidden');
+  }
+
+  stop() {
+    this.state = 'init';
+    this.audioFading = false;
+    if(this.audio) try{ this.audio.stop(); }catch(e){}
+    document.getElementById('center-message').classList.add('hidden');
+  }
+
+  handleInput() {
+    if ((this.state !== 'playing' && this.state !== 'countdown') || !synth.ctx || this.isPreview) return;
+    const now = synth.ctx.currentTime + 0.02;
+    synth.playShoot(now);
+    
+    this.shootAnim = 1.0;
+    this.particles.push({ type: 'ring', x: this.playerX, y: this.targetY - 60, r: 2, mr: 80, life: 10, maxLife: 10, c: 'rgba(255, 255, 255, 0.8)', lw: 10 });
+    this.screenShake = 8;
+    
+    if (this.state === 'countdown') return;
+
+    let closest = null, minDiff = Infinity;
+    this.enemies.filter(e=>e.state==='active').forEach(en => {
+      const diff = Math.abs(en.hitTime - this.elapsedTime);
+      if (diff < minDiff && diff <= 0.15) { minDiff = diff; closest = en; }
+    });
+
+    if (closest) {
+      closest.state = 'hit';
+      
+      if (!closest.warped) {
+        closest.warped = true;
+        this.createWarpEffect(closest.waitX, closest.waitY, this.playerX, this.targetY);
+      }
+
+      synth.playExplosion(now + 0.01); 
+      
+      const isPerfect = minDiff <= 0.06;
+      this.createExplosion(this.playerX, this.targetY - 60, isPerfect, closest.scale);
+      this.screenShake = isPerfect ? 20 * Math.sqrt(closest.scale) : 10;
+      
+      if (isPerfect) { this.stats.perfect++; this.stats.score+=100; this.stats.combo++; this.addText("PERFECT", "#0ea5e9", 2.0); }
+      else { this.stats.good++; this.stats.score+=50; this.stats.combo++; this.addText("GOOD", "#34d399", 1.5); }
+      if(this.stats.combo > this.stats.maxCombo) this.stats.maxCombo = this.stats.combo;
+    }
+    this.updateUI();
+  }
+
+  schedule() {
+    const now = synth.ctx.currentTime, look = 0.15;
+    if (!this.customAudioBuf) {
+      while (this.nextBeatIdx < this.beatMap.length) {
+        const b = this.beatMap[this.nextBeatIdx];
+        if (!b.isBeat) { this.nextBeatIdx++; continue; }
+        const t = this.gameStartTime + b.time;
+        if (t <= now + look) {
+          if (t >= now - 0.1) {
+            const dur = 60 / b.bpm, bNum = Math.round(b.beat), measureIdx = Math.floor(bNum / 4), beatInMeasure = bNum % 4;
+            synth.playKick(t); if (beatInMeasure === 1 || beatInMeasure === 3) synth.playSnare(t);
+            synth.playHat(t); synth.playHat(t + dur * 0.5);
+            const chordProg = [ { bass: 43.65, chord: [174.61, 220.00, 261.63] }, { bass: 49.00, chord: [196.00, 246.94, 293.66] }, { bass: 41.20, chord: [164.81, 196.00, 246.94] }, { bass: 55.00, chord: [220.00, 261.63, 329.63] } ];
+            const currentChord = chordProg[measureIdx % 4];
+            synth.playBass(t, currentChord.bass, dur * 0.4); synth.playBass(t + dur * 0.5, currentChord.bass * 2, dur * 0.4);
+            if (beatInMeasure === 0) synth.playChord(t, currentChord.chord, dur * 4);
+          }
+          this.nextBeatIdx++;
+        } else break;
+      }
+    }
+    
+    this.enemies.forEach(en => {
+      if(!en.appeared && this.gameStartTime + en.appearTime <= now + look) {
+        en.appeared = true;
+        if(this.gameStartTime + en.appearTime >= now - 0.1) synth.playAppearSound(this.gameStartTime + en.appearTime);
+      }
+    });
+  }
+
+  update() {
+    if(this.state === 'paused' || this.state === 'init' || !synth.ctx) return;
+    const now = synth.ctx.currentTime;
+
+    if (this.state === 'countdown') {
+      const elapsedCD = now - this.countdownStart;
+      const currentBeat = Math.floor(elapsedCD / this.secPerBeat);
+      
+      if (currentBeat > this.lastCountdownBeat && currentBeat >= 0) {
+        this.lastCountdownBeat = currentBeat;
+        const msgEl = document.getElementById('center-text');
+        msgEl.classList.remove('anim-pulse'); void msgEl.offsetWidth; msgEl.classList.add('anim-pulse');
+        
+        if (currentBeat < 4) {
+          msgEl.innerText = ["3", "2", "1", "GO!"][currentBeat];
+          if (currentBeat === 3) msgEl.classList.replace('text-white', 'text-cyan-400');
+          synth.playCountdownTone(now, currentBeat === 3);
+        } else if (currentBeat === 4) {
+          this.state = this.isPreview ? 'preview' : 'playing';
+          document.getElementById('center-message').classList.add('hidden');
+          msgEl.classList.replace('text-cyan-400', 'text-white');
+          
+          this.gameStartTime = now - this.startTimeSec; 
+          this.totalTime = this.events.length ? this.events[this.events.length-1].hitTime + 2.0 : 5.0;
+          
+          if (this.customAudioBuf) {
+            this.audioGain = synth.ctx.createGain();
+            this.audioGain.connect(synth.masterGain);
+            this.audioGain.gain.value = 1.0;
+            this.audio = synth.ctx.createBufferSource(); 
+            this.audio.buffer = this.customAudioBuf; 
+            this.audio.connect(this.audioGain);
+            let audioStartPos = this.startTimeSec - this.offset;
+            if (audioStartPos >= 0) this.audio.start(now, audioStartPos);
+            else this.audio.start(now - audioStartPos, 0);
+          }
+        }
+      }
+      
+      if (this.gameStartTime === undefined) {
+         const fakeGameStartTime = (this.countdownStart + this.secPerBeat * 4) - this.startTimeSec;
+         this.elapsedTime = now - fakeGameStartTime;
+         this.curBeat = this.getBeatByTime(this.beatMap, this.elapsedTime);
+         this.enemies.forEach(en => {
+            if(!en.appeared && fakeGameStartTime + en.appearTime <= now + 0.15) {
+              en.appeared = true;
+              if(fakeGameStartTime + en.appearTime >= now - 0.1 && en.appearTime >= this.startTimeSec) {
+                synth.playAppearSound(fakeGameStartTime + en.appearTime);
+              }
+            }
+         });
+      }
+    }
+
+    if (this.state === 'playing' || this.state === 'preview') {
+      this.elapsedTime = now - this.gameStartTime;
+      this.curBeat = this.getBeatByTime(this.beatMap, this.elapsedTime);
+      this.schedule();
+      
+      if (this.customAudioBuf && this.audioGain && !this.audioFading && this.elapsedTime > this.totalTime - 1.5) {
+        this.audioFading = true;
+        this.audioGain.gain.setValueAtTime(this.audioGain.gain.value, now);
+        this.audioGain.gain.linearRampToValueAtTime(0.01, now + 1.5);
+      }
+
+      if(this.elapsedTime > this.totalTime) return endGame(this.stats);
+
+      this.enemies.forEach(en => {
+        if(en.state === 'waiting' && this.elapsedTime >= en.appearTime) en.state = 'active';
+
+        if(this.isPreview && en.state === 'active' && this.elapsedTime >= en.hitTime) {
+          en.state = 'hit'; synth.playExplosion(now); synth.playShoot(now); this.createExplosion(this.playerX, this.targetY - 60, true, en.scale);
+          this.stats.perfect++; this.stats.combo++; this.addText("AUTO", "#0ea5e9", 1.5);
+        }
+
+        if(this.elapsedTime >= en.hitTime && !en.warped) {
+          en.warped = true; 
+          if (en.state !== 'hit') this.createWarpEffect(en.waitX, en.waitY, this.playerX, this.targetY);
+        }
+        if(en.state === 'active' && this.elapsedTime > en.hitTime + 0.3) {
+          en.state = 'miss'; this.stats.miss++; this.stats.combo = 0;
+          this.addText("MISS", "#f43f5e", 1.5); this.updateUI();
+        }
+      });
+    }
+
+    this.stars.forEach(s => { s.y+=s.s * (this.state==='playing'||this.state==='preview'?1.5:0.5); if(s.y>this.ch){ s.y=0; s.x=Math.random()*this.cw; }});
+    for (let i=this.particles.length-1; i>=0; i--) {
+      let p = this.particles[i]; p.life--;
+      if(p.type==='ring') p.r += (p.mr-p.r)*0.25; 
+      else if(p.type==='txt') p.y+=p.vy; 
+      else if(p.type==='wind') { p.x+=p.vx; p.y+=p.vy; } 
+      else if(p.type==='warpLine') { /* no motion, just fade */ }
+      else { p.x+=p.vx; p.y+=p.vy; p.vx*=0.93; p.vy*=0.93; }
+      if(p.life<=0) this.particles.splice(i,1);
+    }
+    if(this.pAnim>0) this.pAnim--; if(this.screenShake>0) this.screenShake--;
+    if(this.shootAnim>0) this.shootAnim = Math.max(0, this.shootAnim - 0.12);
+  }
+
+  draw() {
+    const c = this.ctx; c.save();
+    if (this.isPreview) {
+      c.fillStyle = '#020617'; c.fillRect(0,0,this.cw,this.ch);
+      c.fillStyle = '#fff'; c.font = 'bold 30px "Press Start 2P"'; c.textAlign = 'center';
+      c.fillText("プレビューモード", this.cw/2, 100);
+      if(this.state === 'countdown') { c.fillStyle='#0ea5e9'; c.fillText("カウントダウン...", this.cw/2, 200); } 
+      else { c.fillStyle='#34d399'; c.font = '20px monospace'; c.fillText(`BEAT: ${this.curBeat.toFixed(2)}`, this.cw/2, 200); }
+      this.drawParticles();
+      c.restore(); return;
+    }
+
+    if(this.screenShake>0) c.translate((Math.random()-0.5)*this.screenShake, (Math.random()-0.5)*this.screenShake);
+    
+    let g = c.createLinearGradient(0,0,0,this.ch);
+    g.addColorStop(0,'#0f172a'); g.addColorStop(0.5,'#2e1065'); g.addColorStop(1,'#020617');
+    c.fillStyle = g; c.fillRect(-20,-20,this.cw+40,this.ch+40);
+    
+    c.fillStyle = '#fff'; this.stars.forEach(s => { c.globalAlpha=s.s; c.beginPath(); c.arc(s.x, s.y, s.size, 0, Math.PI*2); c.fill(); }); c.globalAlpha = 1.0;
+
+    let bounce = (this.state === 'playing' && this.elapsedTime >= 0) ? Math.max(0, 1 - ((this.curBeat%1+1)%1)*4)*3 : Math.sin(Date.now()/200) * 4;
+
+    this.enemies.forEach(en => {
+      if (en.state === 'waiting' || en.state === 'hit') return; 
+      
+      let x = en.waitX, y = en.waitY, sc = en.scale || 1.0; 
+      let alpha = 1.0;
+
+      if (this.elapsedTime < en.hitTime) {
+         y = en.waitY + bounce; sc = 1.6 * sc;
+      } else {
+         x = this.playerX; y = this.targetY - 60 + bounce; 
+         sc = 3.5 * sc;
+         if(en.state === 'miss') { 
+            let missTime = this.elapsedTime - en.hitTime;
+            y += missTime * 3000; 
+            alpha = Math.max(0, 1.0 - missTime * 5);
+         }
+      }
+      
+      c.save(); c.globalAlpha = alpha;
+      drawVirusCharacter(c, x, y, sc, 0);
+      c.restore();
+    });
+
+    const recoil = this.shootAnim * 15;
+    const px = this.playerX;
+    const py = this.targetY + 10 + bounce + recoil;
+
+    c.save(); 
+    c.translate(px, py);
+    
+    const poly = (pts, fill, stroke) => {
+      c.fillStyle = fill; if(stroke) c.strokeStyle = stroke; 
+      c.lineWidth = 1.5; c.lineJoin = 'round';
+      c.beginPath();
+      c.moveTo(pts[0][0], pts[0][1]);
+      for(let i=1; i<pts.length; i++) c.lineTo(pts[i][0], pts[i][1]);
+      c.closePath(); 
+      c.fill(); if(stroke) c.stroke();
+    };
+
+    poly([[-40, 20], [40, 20], [50, 40], [-50, 40]], '#1e293b', '#0ea5e9');
+    poly([[-40, 20], [-15, 0], [-25, 40], [-50, 40]], '#334155', '#38bdf8');
+    poly([[40, 20], [15, 0], [25, 40], [50, 40]], '#334155', '#38bdf8');
+    poly([[-15, 0], [15, 0], [10, -40], [-10, -40]], '#475569', '#cbd5e1');
+    poly([[-10, -40], [10, -40], [6, -65], [-6, -65]], '#94a3b8', '#f1f5f9');
+    poly([[-6, -65], [6, -65], [4, -70], [-4, -70]], '#0f172a', '#0ea5e9');
+    poly([[-10, 10], [10, 10], [6, -15], [-6, -15]], '#0284c7', '#7dd3fc');
+    poly([[-6, -15], [6, -15], [0, -25]], '#0369a1', '#38bdf8');
+
+    if (this.shootAnim > 0) {
+      c.globalCompositeOperation = 'lighter';
+      let sa = this.shootAnim;
+      c.fillStyle = `rgba(255, 255, 255, ${sa})`;
+      c.beginPath(); c.arc(0, -70, 30 * sa, 0, Math.PI*2); c.fill();
+      c.fillStyle = `rgba(56, 189, 248, ${sa * 0.8})`;
+      poly([[-15*sa, -70], [15*sa, -70], [0, -70 - 150*sa]]);
+      c.globalCompositeOperation = 'source-over';
+    }
+    c.restore();
+
+    c.save();
+    c.translate(this.cw/2, this.targetY + 45 + bounce); 
+    
+    c.fillStyle = '#292524';
+    c.beginPath();
+    c.moveTo(-this.cw/2, 50); c.lineTo(-320, -20); c.lineTo(-120, -45); c.lineTo(120, -45); c.lineTo(320, -20); c.lineTo(this.cw/2, 50); c.lineTo(this.cw/2, this.ch); c.lineTo(-this.cw/2, this.ch);
+    c.closePath(); c.fill();
+    
+    c.lineWidth = 2; c.strokeStyle = '#1c1917'; c.stroke();
+    
+    c.beginPath();
+    c.moveTo(-this.cw/2, 50); c.lineTo(-320, -20); c.lineTo(-120, -45); c.lineTo(120, -45); c.lineTo(320, -20); c.lineTo(this.cw/2, 50);
+    c.strokeStyle = '#e11d48'; c.lineWidth = 4; c.shadowColor = '#e11d48'; c.shadowBlur = 15; c.stroke(); c.shadowBlur = 0;
+
+    // パースを効かせた窓描画関数
+    const drawPerspWindow = (xCenter, w, yBot, yTop) => {
+       const vpY = -90; // 消失点Y
+       const x0 = xCenter - w/2;
+       const x1 = xCenter + w/2;
+       const scaleTop = (vpY - yTop) / (vpY - yBot);
+       const tx0 = x0 * scaleTop;
+       const tx1 = x1 * scaleTop;
+
+       c.fillStyle = '#f59e0b';
+       c.beginPath();
+       c.moveTo(x0, yBot); c.lineTo(x1, yBot);
+       c.lineTo(tx1, yTop); c.lineTo(tx0, yTop);
+       c.closePath(); c.fill();
+       c.strokeStyle = '#171717'; c.lineWidth = 3; c.stroke();
+
+       c.beginPath();
+       c.moveTo(x0 + w/3, yBot); c.lineTo(tx0 + (tx1-tx0)/3, yTop);
+       c.moveTo(x0 + w*2/3, yBot); c.lineTo(tx0 + (tx1-tx0)*2/3, yTop);
+       c.stroke();
+
+       const midY = (yBot + yTop) / 2;
+       const scaleMid = (vpY - midY) / (vpY - yBot);
+       c.fillStyle = 'rgba(255, 255, 255, 0.15)';
+       c.beginPath();
+       c.moveTo(x0, yBot); c.lineTo(x1, yBot);
+       c.lineTo(x1 * scaleMid, midY); c.lineTo(x0 * scaleMid, midY);
+       c.closePath(); c.fill();
+    };
+
+    drawPerspWindow(-260, 50, 15, -5);
+    drawPerspWindow(-180, 45, 5, -15);
+    drawPerspWindow(-110, 40, -5, -20);
+    drawPerspWindow(-45, 35, -10, -25);
+    drawPerspWindow(45, 35, -10, -25);
+    drawPerspWindow(110, 40, -5, -20);
+    drawPerspWindow(180, 45, 5, -15);
+    drawPerspWindow(260, 50, 15, -5);
+
+    c.restore();
+
+    this.drawParticles();
+    c.restore(); 
+  }
+
+  drawParticles() {
+    const c = this.ctx;
+    this.particles.forEach(p => {
+      c.globalAlpha = p.life / p.maxLife;
+      if(p.type==='ring') { c.strokeStyle=p.c; c.lineWidth=(p.lw||10)*(p.life/p.maxLife); c.beginPath(); c.arc(p.x, p.y, p.r, 0, Math.PI*2); c.stroke(); }
+      else if(p.type==='txt') { c.save(); c.translate(p.x, p.y); c.scale(p.s, p.s); c.fillStyle=p.c; c.font='bold 24px "Press Start 2P", monospace'; c.textAlign='center'; c.shadowColor='#000'; c.shadowBlur=8; c.fillText(p.txt, 0, 0); c.restore(); }
+      else if(p.type==='wind') { c.strokeStyle=p.c; c.lineWidth=(p.lw||4)*(p.life/p.maxLife); c.lineCap='round'; c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x-p.vx*0.6, p.y-p.vy*0.6); c.stroke(); }
+      else if(p.type==='warpLine') { c.strokeStyle=p.c; c.lineWidth=(p.lw||15)*(p.life/p.maxLife); c.lineCap='round'; c.beginPath(); c.moveTo(p.x0, p.y0); c.lineTo(p.x1, p.y1); c.stroke(); }
+      else { c.fillStyle=p.c; c.translate(p.x, p.y); c.rotate(p.rot); c.fillRect(-p.sz/2, -p.sz/2, p.sz, p.sz*(p.ln?4:1)); c.rotate(-p.rot); c.translate(-p.x, -p.y); }
+    }); c.globalAlpha = 1.0;
+  }
+
+  createExplosion(x, y, isPerfect = false, scale = 1.0) {
+    const cCount = (isPerfect ? 60 : 30) * Math.sqrt(scale);
+    const rBase = scale;
+    this.particles.push({ type: 'ring', x, y, r: 10*rBase, mr: (isPerfect ? 300 : 200)*rBase, life: 15, maxLife: 15, c: '#fff', lw: (isPerfect ? 40 : 25)*rBase });
+    this.particles.push({ type: 'ring', x, y, r: 5*rBase, mr: (isPerfect ? 180 : 120)*rBase, life: 10, maxLife: 10, c: '#0ea5e9', lw: (isPerfect ? 20 : 12)*rBase });
+    for (let i=0; i<cCount; i++) {
+      const a = Math.random()*Math.PI*2, s = (Math.random()*(isPerfect ? 55 : 40)+15);
+      const colors = ['#4b5563', '#d1d5db', '#f9fafb', '#111827', '#38bdf8', '#fff', '#e0f2fe', '#0284c7', '#818cf8'];
+      this.particles.push({ 
+        type: 'deb', x, y, 
+        vx: Math.cos(a)*s, vy: Math.sin(a)*s, 
+        sz: (Math.random()*(isPerfect ? 24 : 18)+8)*rBase, 
+        c: colors[Math.floor(Math.random()*colors.length)], 
+        rot: a, ln: Math.random()>0.3, 
+        life: isPerfect ? 35 : 25, maxLife: isPerfect ? 35 : 25 
+      });
+    }
+  }
+  createWarpEffect(x0, y0, x1, y1) {
+    const dx = x1 - x0, dy = y1 - y0;
+    const ang = Math.atan2(dy, dx);
+    for (let i=0; i<15; i++) {
+      const startX = x0 + Math.cos(ang + Math.PI/2) * (Math.random()-0.5)*120;
+      const startY = y0 + Math.sin(ang + Math.PI/2) * (Math.random()-0.5)*120;
+      const speed = Math.random() * 20 + 15;
+      this.particles.push({
+        type: 'wind', x: startX, y: startY, vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed,
+        life: Math.random() * 8 + 8, maxLife: 16, c: Math.random()>0.5 ? 'rgba(255,255,255,0.7)' : 'rgba(56,189,248,0.5)', lw: Math.random() * 3 + 1
+      });
+    }
+    this.particles.push({ type: 'ring', x: x1, y: y1 - 20, r: 10, mr: 120, life: 12, maxLife: 12, c: 'rgba(255,255,255,0.6)', lw: 8 });
+  }
+  addText(txt, c, s) { this.particles.push({ type:'txt', x: this.playerX+(Math.random()*80-40), y: this.targetY-120, vy: -4, s, c, life: 25, maxLife: 25, txt }); }
+  updateUI() { document.getElementById('ui-score').innerText = this.stats.score; document.getElementById('ui-combo').innerText = this.stats.combo; }
+}
+
+let game, titleBg, animId, customGrid = [], bpmMarkers = {}, customBuf = null, curMsr = 8;
+let targetBpmMarkerKey = null, undoStack = [];
+let editingNoteRef = null, awaitingTimingSelect = false;
+let currentSource = 'title';
+
+let editorMode = 'edit';
+let editorCurrentBeat = 0;
+let editorPlaying = false;
+let editorPlayStartTime = 0;
+let editorStartSecOffset = 0;
+let editorAudioNode = null;
+let editorAudioGain = null;
+let editorFading = false;
+let editorParsedData = null;
+let cellBeatsList = [];
+
+let simChartData = null;
+let simAudioBuf = null;
+
+let gridSplitX = 16;
+let gridSplitY = 24;
+
+function saveState() {
+  undoStack.push({ grid: JSON.parse(JSON.stringify(customGrid)), markers: JSON.parse(JSON.stringify(bpmMarkers)) });
+  if(undoStack.length > 50) undoStack.shift();
+}
+function undo() {
+  if(undoStack.length > 0) { const st = undoStack.pop(); customGrid = st.grid; bpmMarkers = st.markers; closeNotePanel(); renderEditor(); }
+}
+
+function initEditor() { customGrid = Array(curMsr).fill(0).map(()=>({res:16, notes:Array(16).fill(0).map(()=>({active:false, offset:4.0, scale: 1.0}))})); bpmMarkers={}; undoStack=[]; renderEditor(); }
+function addMeasure() { saveState(); customGrid.push({res:16, notes:Array(16).fill(0).map(()=>({active:false, offset:4.0, scale: 1.0}))}); curMsr++; renderEditor(); }
+function insertMeasure(index) { saveState(); customGrid.splice(index + 1, 0, {res:16, notes:Array(16).fill(0).map(()=>({active:false, offset:4.0, scale: 1.0}))}); curMsr++; renderEditor(); }
+function deleteMeasure(mI) { if (curMsr <= 1) return; saveState(); customGrid.splice(mI, 1); curMsr--; renderEditor(); }
+
+function handleAudioUpload(e) {
+  const f = e.target.files[0]; if(!f) return;
+  const r = new FileReader(); r.onload = ev => {
+    if(!synth.ctx) synth.init();
+    synth.ctx.decodeAudioData(ev.target.result, b => { customBuf = b; }, () => { alert("音声の読み込みに失敗しました"); });
+  }; r.readAsArrayBuffer(f);
+}
+
+function setEditorMode(mode) {
+  if (editorPlaying && mode === 'edit') toggleEditorPlay();
+  editorMode = mode;
+  document.getElementById('btn-mode-edit').classList.toggle('bg-cyan-600', mode === 'edit');
+  document.getElementById('btn-mode-edit').classList.toggle('bg-slate-700', mode !== 'edit');
+  document.getElementById('btn-mode-seek').classList.toggle('bg-cyan-600', mode === 'seek');
+  document.getElementById('btn-mode-seek').classList.toggle('bg-slate-700', mode !== 'seek');
+  
+  const helpEl = document.getElementById('editor-help-text');
+  if (mode === 'edit') {
+    helpEl.innerHTML = `<span class="text-cyan-400 font-bold">左クリック:</span> ノーツ配置 / 削除 <span class="text-pink-400 font-bold ml-2">右クリック:</span> 出現位置・タイミングの設定<br><span class="text-[10px]">各マスの隙間をクリックすると、途中でBPMを変更できます。</span>`;
+  } else {
+    helpEl.innerHTML = `<span class="text-yellow-400 font-bold">左クリック:</span> 再生・テストプレイの開始位置（シーク）を設定します。<br><span class="text-[10px]">黄色く光るマスが現在の再生開始位置です。</span>`;
+  }
+}
+
+function exportChart() {
+  const comments = { 
+    high: [document.getElementById('edit-com-high-1').value, document.getElementById('edit-com-high-2').value], 
+    mid: [document.getElementById('edit-com-mid-1').value, document.getElementById('edit-com-mid-2').value], 
+    low: [document.getElementById('edit-com-low-1').value, document.getElementById('edit-com-low-2').value],
+    ranks: { high: document.getElementById('edit-rank-high').value, mid: document.getElementById('edit-rank-mid').value, low: document.getElementById('edit-rank-low').value }
+  };
+  const data = { bpm: parseFloat(document.getElementById('edit-bpm').value) || 120, offset: parseFloat(document.getElementById('edit-offset').value) || 0, grid: customGrid, markers: bpmMarkers, comments };
+  const blob = new Blob([JSON.stringify(data)], {type: 'application/json'});
+  const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'stage.json'; a.click(); URL.revokeObjectURL(url);
+}
+
+function importChart(e) {
+  const file = e.target.files[0]; if(!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    try {
+      const data = JSON.parse(ev.target.result);
+      if(editorPlaying) toggleEditorPlay();
+      saveState(); customGrid = data.grid || []; bpmMarkers = data.markers || {}; curMsr = customGrid.length;
+      document.getElementById('edit-bpm').value = data.bpm || 120; document.getElementById('edit-offset').value = data.offset || 0;
+      if(data.comments) { 
+        document.getElementById('edit-com-high-1').value = Array.isArray(data.comments.high) ? data.comments.high[0] : (data.comments.high || '');
+        document.getElementById('edit-com-high-2').value = Array.isArray(data.comments.high) ? (data.comments.high[1] || '') : '';
+        document.getElementById('edit-com-mid-1').value = Array.isArray(data.comments.mid) ? data.comments.mid[0] : (data.comments.mid || '');
+        document.getElementById('edit-com-mid-2').value = Array.isArray(data.comments.mid) ? (data.comments.mid[1] || '') : '';
+        document.getElementById('edit-com-low-1').value = Array.isArray(data.comments.low) ? data.comments.low[0] : (data.comments.low || '');
+        document.getElementById('edit-com-low-2').value = Array.isArray(data.comments.low) ? (data.comments.low[1] || '') : '';
+        if (data.comments.ranks) {
+          document.getElementById('edit-rank-high').value = data.comments.ranks.high || 'ハイレベル';
+          document.getElementById('edit-rank-mid').value = data.comments.ranks.mid || '平凡';
+          document.getElementById('edit-rank-low').value = data.comments.ranks.low || 'やりなおし';
+        }
+      }
+      resetEditorPlay(); closeNotePanel(); renderEditor();
+    } catch(err) { alert('ファイルの読み込みに失敗しました。対応するファイルを選択してください。'); }
+  };
+  reader.readAsText(file);
+}
+
+function renderEditor() {
+  const c = document.getElementById('editor-grid-container'); c.innerHTML = '';
+  let currentBeat = 0; const cellBeatMap = {}; const appearBeats = []; cellBeatsList = [];
+
+  customGrid.forEach((m, mI) => {
+    let stepBeat = 4 / m.res;
+    for(let sI=0; sI<m.res; sI++) { cellBeatMap[`${mI}_${sI}`] = currentBeat; if (m.notes[sI].active) appearBeats.push(currentBeat - m.notes[sI].offset); currentBeat += stepBeat; }
+  });
+
+  if (editorMode === 'edit') setEditorMode('edit');
+
+  customGrid.forEach((m, mI) => {
+    const row = document.createElement('div'); row.className = 'editor-grid-row';
+    const info = document.createElement('div'); info.className = 'text-xs text-cyan-400 font-bold w-12 flex flex-col items-center justify-center shrink-0 mr-1 gap-1';
+    info.innerHTML = `<span>#${mI+1}</span>`; 
+    
+    // 任意分割用インプット
+    const resInput = document.createElement('input'); 
+    resInput.type = "number"; 
+    resInput.className = "bg-slate-800 text-white text-[10px] p-0.5 rounded cursor-pointer w-full text-center border border-slate-600 outline-none";
+    resInput.value = m.res; resInput.min = 1; resInput.max = 64;
+    resInput.onchange = (e) => { 
+      let v = parseInt(e.target.value); if(v<1) v=1; if(v>64) v=64; 
+      saveState(); m.res = v; 
+      const oldNotes = m.notes;
+      m.notes = Array(m.res).fill(0).map((_, i) => i < oldNotes.length ? oldNotes[i] : {active:false, offset:4.0, scale:1.0});
+      if(editingNoteRef && editingNoteRef.mI === mI) closeNotePanel();
+      renderEditor(); 
+    };
+    info.appendChild(resInput);
+
+    const btnBox = document.createElement('div'); btnBox.className = "flex gap-2 mt-1";
+    const insBtn = document.createElement('button'); insBtn.className = "text-green-400 hover:text-green-200 text-sm font-bold leading-none cursor-pointer transition-colors";
+    insBtn.innerHTML = "＋"; insBtn.title = "この小節の後ろに新しい小節を挿入"; insBtn.onclick = (e) => { e.stopPropagation(); insertMeasure(mI); };
+    const delBtn = document.createElement('button'); delBtn.className = "text-red-500 hover:text-red-300 text-sm font-bold leading-none cursor-pointer transition-colors";
+    delBtn.innerHTML = "×"; delBtn.title = "この小節を削除"; delBtn.onclick = (e) => { e.stopPropagation(); deleteMeasure(mI); };
+    btnBox.appendChild(insBtn); btnBox.appendChild(delBtn); info.appendChild(btnBox); 
+    row.appendChild(info);
+
+    let stepBeat = 4 / m.res;
+    m.notes.forEach((note, sI) => {
+      const mk = `${mI}_${sI}`; const divi = document.createElement('div'); divi.className = 'bpm-divider' + (bpmMarkers[mk]?' has-marker':'');
+      if(bpmMarkers[mk]) { const lbl = document.createElement('div'); lbl.className = 'bpm-marker-label'; lbl.innerText = bpmMarkers[mk]; divi.appendChild(lbl); }
+      divi.onclick = (e) => { e.stopPropagation(); openBpmModal(mk); }; row.appendChild(divi);
+
+      const cell = document.createElement('div'); const cBeat = cellBeatMap[`${mI}_${sI}`];
+      cell.id = `edit-cell-${mI}-${sI}`; cell.className = `editor-cell ${note.active?'active':'inactive'} ${sI%(m.res/4)===0?'beat-mark':''}`;
+      cellBeatsList.push({ id: cell.id, b0: cBeat, b1: cBeat + stepBeat });
+
+      if (appearBeats.some(ab => Math.abs(cBeat - ab) < 0.01)) cell.classList.add('is-appear');
+      if (editingNoteRef && editingNoteRef.mI === mI && editingNoteRef.sI === sI) cell.classList.add('selecting-mark');
+
+      // 四隅マーカー
+      if (note.active) {
+        if (note.x !== undefined || note.y !== undefined) { const mark = document.createElement('div'); mark.className = 'mod-mark mod-pos'; cell.appendChild(mark); }
+        if (note.offset !== 4.0) { const mark = document.createElement('div'); mark.className = 'mod-mark mod-time'; cell.appendChild(mark); }
+        if (note.scale !== undefined && note.scale !== 1.0) { const mark = document.createElement('div'); mark.className = 'mod-mark mod-size'; cell.appendChild(mark); }
+      }
+
+      cell.onclick = () => {
+        if (editorMode === 'seek') { if (editorPlaying) toggleEditorPlay(); editorCurrentBeat = cBeat; updateEditorHighlight(); return; }
+        
+        if (awaitingTimingSelect && editingNoteRef) {
+          const targetBeat = cBeat, origBeat = cellBeatMap[`${editingNoteRef.mI}_${editingNoteRef.sI}`], offset = origBeat - targetBeat;
+          if (offset > 0) { 
+             saveState(); customGrid[editingNoteRef.mI].notes[editingNoteRef.sI].offset = offset; 
+             cancelTimingSelect(); renderEditor(); 
+          } else { 
+             alert("エラー：ノーツがヒットするタイミングよりも「前」のマスを選択してください。"); 
+             cancelTimingSelect();
+          }
+        } else { 
+          saveState(); note.active = !note.active; 
+          if(!note.active && editingNoteRef && editingNoteRef.mI === mI && editingNoteRef.sI === sI) { closeNotePanel(); } 
+          renderEditor(); 
+        }
+      };
+      
+      cell.oncontextmenu = (e) => { 
+        e.preventDefault(); if (editorMode === 'seek') return;
+        if (note.active) { 
+           editingNoteRef = {mI, sI}; awaitingTimingSelect = false;
+           updateNotePanel(); renderEditor(); 
+        }
+      };
+      row.appendChild(cell);
+    }); 
+    c.appendChild(row);
+  });
+  updateEditorHighlight();
+}
+
+function updateEditorHighlight() {
+  document.querySelectorAll('.playing-mark').forEach(el => el.classList.remove('playing-mark'));
+  const currentCell = cellBeatsList.find(c => editorCurrentBeat >= c.b0 && editorCurrentBeat < c.b1);
+  if (currentCell) { const el = document.getElementById(currentCell.id); if (el) el.classList.add('playing-mark'); }
+}
+
+function toggleEditorPlay() {
+  if (editorPlaying) {
+    editorPlaying = false;
+    if (editorAudioNode) { try { editorAudioNode.stop(); editorAudioNode.disconnect(); } catch(e){} editorAudioNode = null; }
+    document.getElementById('btn-editor-play').innerHTML = 'エディタで再生';
+    document.getElementById('btn-editor-play').classList.replace('bg-pink-700', 'bg-green-700'); document.getElementById('btn-editor-play').classList.replace('border-pink-500', 'border-green-500');
+  } else {
+    unlockAudio();
+    editorParsedData = game.buildTimeline({ measures: customGrid, bpmMarkers, offset: parseFloat(document.getElementById('edit-offset').value)||0 }, parseFloat(document.getElementById('edit-bpm').value)||120);
+    editorParsedData.events.forEach(ev => { ev.editorAppeared = false; ev.editorHit = false; });
+    editorStartSecOffset = game.getTimeByBeat(editorParsedData.beatMap, editorCurrentBeat);
+    editorPlayStartTime = synth.ctx.currentTime; editorPlaying = true;
+    editorFading = false;
+    
+    document.getElementById('btn-editor-play').innerHTML = '停止する';
+    document.getElementById('btn-editor-play').classList.replace('bg-green-700', 'bg-pink-700'); document.getElementById('btn-editor-play').classList.replace('border-green-500', 'border-pink-500');
+    
+    if (customBuf) {
+      editorAudioGain = synth.ctx.createGain(); editorAudioGain.connect(synth.masterGain);
+      editorAudioNode = synth.ctx.createBufferSource(); editorAudioNode.buffer = customBuf; editorAudioNode.connect(editorAudioGain);
+      let audioStartPos = editorStartSecOffset - editorParsedData.offset;
+      if (audioStartPos >= 0) editorAudioNode.start(0, audioStartPos); else editorAudioNode.start(synth.ctx.currentTime - audioStartPos, 0);
+    }
+    requestAnimationFrame(editorLoop);
+  }
+}
+
+function editorLoop() {
+  if (!editorPlaying) return;
+  const now = synth.ctx.currentTime;
+  const currentSec = editorStartSecOffset + (now - editorPlayStartTime);
+  editorCurrentBeat = game.getBeatByTime(editorParsedData.beatMap, currentSec);
+  
+  if (currentSec > editorParsedData.totalTime - 1.5 && editorAudioGain && !editorFading) {
+    editorFading = true; editorAudioGain.gain.setValueAtTime(editorAudioGain.gain.value, now); editorAudioGain.gain.linearRampToValueAtTime(0.01, now + 1.5);
+  }
+
+  const lookahead = 0.1;
+  editorParsedData.events.forEach(ev => {
+    if (!ev.editorAppeared && ev.appearTime <= currentSec + lookahead) {
+      ev.editorAppeared = true; if (ev.appearTime >= currentSec - 0.1) synth.playAppearSound(now + Math.max(0, ev.appearTime - currentSec));
+    }
+    if (!ev.editorHit && ev.hitTime <= currentSec + lookahead) {
+      ev.editorHit = true;
+      if (ev.hitTime >= currentSec - 0.1) {
+        const t = now + Math.max(0, ev.hitTime - currentSec);
+        synth.playShoot(t); synth.playExplosion(t);
+      }
+    }
+  });
+
+  if (currentSec > editorParsedData.totalTime) { toggleEditorPlay(); return; }
+  updateEditorHighlight(); requestAnimationFrame(editorLoop);
+}
+
+function resetEditorPlay() { editorCurrentBeat = 0; updateEditorHighlight(); if (editorPlaying) toggleEditorPlay(); }
+
+function openBpmModal(mk) { targetBpmMarkerKey = mk; document.getElementById('modal-bpm-input').value = bpmMarkers[mk]||''; document.getElementById('bpm-modal').classList.remove('hidden'); document.getElementById('modal-bpm-input').focus(); }
+function closeBpmModal() { document.getElementById('bpm-modal').classList.add('hidden'); targetBpmMarkerKey = null; }
+function applyBpmModal() {
+  if(!targetBpmMarkerKey) return; const v = document.getElementById('modal-bpm-input').value; saveState();
+  if(v==='') delete bpmMarkers[targetBpmMarkerKey]; else { const p = parseInt(v); if(p>0) bpmMarkers[targetBpmMarkerKey]=p; }
+  closeBpmModal(); renderEditor();
+}
+
+function updateGridSplit() {
+  gridSplitX = parseInt(document.getElementById('grid-split-x').value) || 16;
+  gridSplitY = parseInt(document.getElementById('grid-split-y').value) || 24;
+  document.getElementById('pos-editor-area').style.backgroundSize = `${100/gridSplitX}% ${100/gridSplitY}%`;
+}
+
+function handlePosEditorClick(e) {
+  if (!editingNoteRef) return;
+  const rect = e.currentTarget.getBoundingClientRect();
+  let x = (e.clientX - rect.left) / rect.width; let y = (e.clientY - rect.top) / rect.height;
+  x = Math.round(x * gridSplitX) / gridSplitX;
+  y = Math.round(y * gridSplitY) / gridSplitY;
+
+  saveState();
+  const note = customGrid[editingNoteRef.mI].notes[editingNoteRef.sI];
+  note.x = x; note.y = y;
+  updateNotePanel(); renderEditor();
+}
+
+function updateNotePanel() {
+  const panel = document.getElementById('note-details-panel');
+  if (!editingNoteRef) { panel.classList.add('hidden'); return; }
+  panel.classList.remove('hidden');
+  
+  const note = customGrid[editingNoteRef.mI].notes[editingNoteRef.sI];
+  const marker = document.getElementById('pos-editor-marker');
+  if (note.x !== undefined && note.y !== undefined) {
+    marker.style.display = 'flex'; marker.style.left = (note.x * 100) + '%'; marker.style.top = (note.y * 100) + '%';
+  } else {
+    marker.style.display = 'none';
+  }
+
+  document.getElementById('note-size-slider').value = note.scale !== undefined ? note.scale : 1.0;
+  document.getElementById('note-size-val').innerText = note.scale !== undefined ? note.scale.toFixed(1) : "1.0";
+  
+  const btn = document.getElementById('btn-timing-select'); const txt = document.getElementById('timing-status-text');
+  btn.classList.replace('bg-pink-600', 'bg-slate-700');
+  txt.innerText = note.offset !== 4.0 ? `(現在: ${note.offset.toFixed(2)}拍前)` : "(デフォルト: 4拍前)";
+}
+
+function mirrorPos() {
+  if (!editingNoteRef) return; const note = customGrid[editingNoteRef.mI].notes[editingNoteRef.sI];
+  if (note.x !== undefined) { saveState(); note.x = 1.0 - note.x; updateNotePanel(); renderEditor(); }
+}
+function resetPos() {
+  if (!editingNoteRef) return; saveState(); const note = customGrid[editingNoteRef.mI].notes[editingNoteRef.sI];
+  delete note.x; delete note.y; updateNotePanel(); renderEditor();
+}
+function snapPos(type) {
+  if (!editingNoteRef) return; saveState(); const note = customGrid[editingNoteRef.mI].notes[editingNoteRef.sI];
+  if (type === 'center') { note.x = 0.5; note.y = 0.25; } updateNotePanel(); renderEditor();
+}
+function updateNoteSize(val) {
+  if(!editingNoteRef) return; const v = parseFloat(val); document.getElementById('note-size-val').innerText = v.toFixed(1);
+  saveState(); customGrid[editingNoteRef.mI].notes[editingNoteRef.sI].scale = v; renderEditor();
+}
+function resetSize() {
+  if(!editingNoteRef) return; saveState(); delete customGrid[editingNoteRef.mI].notes[editingNoteRef.sI].scale;
+  document.getElementById('note-size-slider').value = 1.0; document.getElementById('note-size-val').innerText = "1.0"; renderEditor();
+}
+
+function toggleTimingSelect() {
+  awaitingTimingSelect = true;
+  document.getElementById('note-details-panel').classList.add('hidden');
+  document.getElementById('timing-select-overlay').classList.remove('hidden');
+}
+
+function cancelTimingSelect() {
+  awaitingTimingSelect = false;
+  document.getElementById('timing-select-overlay').classList.add('hidden');
+  updateNotePanel();
+}
+
+function resetTiming() {
+  if(!editingNoteRef) return; 
+  saveState(); 
+  customGrid[editingNoteRef.mI].notes[editingNoteRef.sI].offset = 4.0;
+  if(awaitingTimingSelect) cancelTimingSelect();
+  updateNotePanel(); 
+  renderEditor();
+}
+
+function closeNotePanel() { 
+  editingNoteRef = null; 
+  if (awaitingTimingSelect) cancelTimingSelect(); 
+  document.getElementById('note-details-panel').classList.add('hidden'); 
+  renderEditor(); 
+}
+
+function unlockAudio() { if(!synth.ctx) synth.init(); else if(synth.ctx.state==='suspended') synth.ctx.resume(); }
+
+function handleSimChartUpload(e) {
+  const file = e.target.files[0]; if(!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    try { 
+      simChartData = JSON.parse(ev.target.result); 
+      document.getElementById('sim-chart-status').innerText = `✅ 読み込み完了: ${file.name}`;
+      document.getElementById('sim-chart-status').classList.replace('text-gray-500', 'text-green-400');
+    } catch(err) { alert('不正な譜面ファイルです'); }
+  }; reader.readAsText(file);
+}
+
+function handleSimAudioUpload(e) {
+  const file = e.target.files[0]; if(!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    if(!synth.ctx) synth.init();
+    synth.ctx.decodeAudioData(ev.target.result, b => { simAudioBuf = b; }, () => { alert("音声ファイルの読み込みエラー"); });
+  }; reader.readAsArrayBuffer(file);
+}
+
+function startSimulator() {
+  if (!simChartData) { alert("譜面ファイルを選択してください。"); return; }
+  if (editorPlaying) toggleEditorPlay();
+  const userOffset = parseFloat(document.getElementById('sim-offset-input').value) || 0.0;
+  const totalOffset = (simChartData.offset || 0) + userOffset;
+  unlockAudio(); showScreen('game-screen'); currentSource = 'simulator';
+  game.customComments = simChartData.comments || null;
+  game.start(simChartData.bpm || 120, { measures: simChartData.grid, bpmMarkers: simChartData.markers || {}, offset: totalOffset, audioBuffer: simAudioBuf }, false, 0);
+}
+
+function startEditorGame(isPreview) {
+  if (editorPlaying) toggleEditorPlay();
+  unlockAudio(); showScreen('game-screen'); currentSource = 'editor'; closeNotePanel();
+  const customComments = { 
+    high: [document.getElementById('edit-com-high-1').value, document.getElementById('edit-com-high-2').value], 
+    mid: [document.getElementById('edit-com-mid-1').value, document.getElementById('edit-com-mid-2').value], 
+    low: [document.getElementById('edit-com-low-1').value, document.getElementById('edit-com-low-2').value],
+    ranks: { high: document.getElementById('edit-rank-high').value, mid: document.getElementById('edit-rank-mid').value, low: document.getElementById('edit-rank-low').value }
+  };
+  game.customComments = customComments;
+  game.start(parseInt(document.getElementById('edit-bpm').value)||120, { measures: customGrid, bpmMarkers, offset: parseFloat(document.getElementById('edit-offset').value)||0, audioBuffer: customBuf }, isPreview, editorCurrentBeat);
+}
+
+function startGame(lvl) { 
+  if (editorPlaying) toggleEditorPlay();
+  unlockAudio(); showScreen('game-screen'); currentSource = 'title'; game.customComments = null; game.start(LEVELS[lvl].bpm, parseStr(LEVELS[lvl].pattern), false, 0); 
+}
+
+function resumeGame() { game.resume(); }
+function retryGame() { document.getElementById('pause-modal').classList.add('hidden'); game.stop(); game.start(game.baseBpm, game.customData, game.isPreview, game.startBeat); }
+function quitGame() { 
+  document.getElementById('pause-modal').classList.add('hidden'); game.stop(); 
+  if (currentSource === 'editor') showScreen('editor-screen'); else if (currentSource === 'simulator') showScreen('simulator-screen'); else showScreen('title-screen');
+}
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { if (game.state === 'playing' || game.state === 'countdown' || game.state === 'preview') game.pause(); else if (game.state === 'paused') game.resume(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !document.getElementById('editor-screen').classList.contains('hidden')) { e.preventDefault(); undo(); }
+  if (e.code === 'Space') { 
+    if (document.getElementById('editor-screen').classList.contains('hidden') && !document.getElementById('title-screen').classList.contains('hidden')) return;
+    if (!document.getElementById('editor-screen').classList.contains('hidden')) { e.preventDefault(); toggleEditorPlay(); }
+    else { e.preventDefault(); game.handleInput(); }
+  }
+});
+
+window.onload = () => {
+  game = new GameEngine(document.getElementById('game-canvas')); titleBg = new TitleBg(document.getElementById('title-bg-canvas')); initEditor();
+  updateGridSplit(); // グリッド初期化
+  ['touchstart','click','keydown'].forEach(e => document.addEventListener(e, unlockAudio, {once:true}));
+  document.getElementById('game-canvas').addEventListener('touchstart', e=>{e.preventDefault(); game.handleInput();}, {passive:false});
+  document.getElementById('game-canvas').addEventListener('mousedown', e=>{e.preventDefault(); game.handleInput();});
+  gameLoop();
+};
+
+function gameLoop() { 
+  if(!document.getElementById('title-screen').classList.contains('hidden')) titleBg.updateAndDraw();
+  game.update(); game.draw(); animId = requestAnimationFrame(gameLoop); 
+}
+
+function showScreen(id) {
+  if (editorPlaying) toggleEditorPlay();
+  ['title-screen','editor-screen','simulator-screen','result-screen'].forEach(s => document.getElementById(s).classList.add('hidden'));
+  if(id!=='game-screen') { document.getElementById(id).classList.remove('hidden'); document.getElementById('play-ui').classList.add('hidden'); }
+  else document.getElementById('play-ui').classList.remove('hidden');
+  document.getElementById('title-bg-canvas').style.display = id==='title-screen' ? 'block' : 'none';
+}
+
+function endGame(s) {
+  game.stop(); showScreen('result-screen');
+  ['perfect','good','miss'].forEach(k => document.getElementById(`res-${k}`).innerText = s[k]);
+  const finScore = Math.floor((s.total*100>0 ? s.score/(s.total*100) : 0) * 100);
+  
+  const isHi = finScore >= 80, isOk = finScore >= 60;
+  
+  const hsBadge = document.getElementById('result-highscore-badge');
+  hsBadge.className = "absolute -left-8 z-20 flex items-center justify-center w-16 h-16 bg-[#f1c40f] transform opacity-0 scale-0";
+  
+  const msgBox = document.getElementById('result-message-box'), meter = document.getElementById('result-meter-container');
+  msgBox.className = "w-11/12 rhythm-box p-6 pt-8 relative shadow-2xl opacity-0 transform translate-y-4 transition-all duration-300";
+  meter.classList.replace('opacity-100','opacity-0');
+  
+  document.getElementById('res-com-line1').innerText = '';
+  document.getElementById('res-com-line2').innerText = '';
+  
+  const stmp = document.getElementById('result-rank-stamp'); 
+  stmp.className="hidden text-5xl font-black font-['M_PLUS_1p'] italic transform -rotate-6";
+  
+  const meterFill = document.getElementById('result-meter-fill');
+  meterFill.style.clipPath = 'inset(0 100% 0 0)';
+  document.getElementById('result-score-num').innerText = '0';
+  document.getElementById('result-details').classList.add('hidden'); document.getElementById('result-back-btn').classList.add('hidden');
+  
+  let msgs = [];
+  if (game.customComments) {
+    const comObj = isHi ? game.customComments.high : isOk ? game.customComments.mid : game.customComments.low;
+    if (Array.isArray(comObj)) msgs = comObj.filter(v => v);
+    else msgs = [comObj];
+  } else {
+    let msgText = isHi ? 'システム: ミッション完了。\n\n完璧なパフォーマンス。君の腕は本物だ。' : isOk ? 'システム: ステージクリア。\n\n悪くない。だが、まだ上を目指せるはずだ。' : 'システム: ミッション失敗。\n\n戦術の再構築を推奨する。';
+    msgs = msgText.replace(/\\n/g, '\n').split('\n\n');
+  }
+  if (msgs.length === 0) msgs = [""];
+  
+  setTimeout(() => {
+    msgBox.classList.replace('opacity-0','opacity-100'); msgBox.classList.replace('translate-y-4','translate-y-0');
+    if(synth.ctx) synth.playTick(synth.ctx.currentTime);
+    setTimeout(() => {
+      document.getElementById('result-comment').style.opacity = 1; 
+      const line1 = document.getElementById('res-com-line1');
+      const line2 = document.getElementById('res-com-line2');
+      
+      const adjustSize = (el, text) => {
+        el.innerText = text;
+        if (text.length > 25) el.className = "text-sm font-black text-center h-[3rem] w-full flex items-center justify-center px-2 leading-tight overflow-hidden break-all";
+        else if (text.length > 15) el.className = "text-base font-black text-center h-[3rem] w-full flex items-center justify-center px-2 leading-tight overflow-hidden break-all";
+        else el.className = "text-xl font-black text-center h-[3rem] w-full flex items-center justify-center px-2 leading-tight overflow-hidden break-all";
+      };
+
+      adjustSize(line1, msgs[0] || "");
+      line2.innerText = "";
+      
+      if(synth.ctx) synth.playTick(synth.ctx.currentTime);
+      
+      const startAnim = () => {
+        meter.classList.replace('opacity-0','opacity-100'); let cur = 0;
+        const itv = setInterval(() => {
+          if(++cur > finScore) cur = finScore;
+          meterFill.style.clipPath = `inset(0 ${100-cur}% 0 0)`; document.getElementById('result-score-num').innerText = cur;
+          
+          if(synth.ctx && cur % 3 === 0 && cur < finScore) {
+             synth.playMeterTick(synth.ctx.currentTime, 400 + cur * 12);
+          }
+
+          if(cur===finScore) {
+            clearInterval(itv);
+            
+            if (isHi) {
+               hsBadge.classList.remove('opacity-0', 'scale-0');
+               hsBadge.classList.add('anim-badge-pop');
+               if(synth.ctx) synth.playTick(synth.ctx.currentTime);
+            }
+
+            if(synth.ctx) synth.playResultDone(synth.ctx.currentTime);
+            setTimeout(() => {
+              const ranks = game.customComments && game.customComments.ranks ? game.customComments.ranks : { high: 'ハイレベル', mid: '平凡', low: 'やりなおし' };
+              stmp.innerText = isHi ? ranks.high : isOk ? ranks.mid : ranks.low;
+              
+              if (isHi) {
+                stmp.style.color = "#f43f5e";
+                stmp.style.textShadow = "-2px -2px 0 #fff, 2px -2px 0 #fff, -2px 2px 0 #fff, 2px 2px 0 #fff, -3px 0 0 #fff, 3px 0 0 #fff, 0 -3px 0 #fff, 0 3px 0 #fff, 0 5px 15px rgba(244,63,94,0.5)";
+              } else if (isOk) {
+                stmp.style.color = "#10b981";
+                stmp.style.textShadow = "-2px -2px 0 #fff, 2px -2px 0 #fff, -2px 2px 0 #fff, 2px 2px 0 #fff, -3px 0 0 #fff, 3px 0 0 #fff, 0 -3px 0 #fff, 0 3px 0 #fff, 0 5px 15px rgba(16,185,129,0.5)";
+              } else {
+                stmp.style.color = "#4a8df8";
+                stmp.style.textShadow = "-2px -2px 0 #fff, 2px -2px 0 #fff, -2px 2px 0 #fff, 2px 2px 0 #fff, -3px 0 0 #fff, 3px 0 0 #fff, 0 -3px 0 #fff, 0 3px 0 #fff, 0 5px 15px rgba(74,141,248,0.5)";
+              }
+              
+              stmp.classList.remove('hidden');
+              stmp.classList.add('anim-stamp'); 
+              if(synth.ctx) synth.playExplosion(synth.ctx.currentTime);
+              setTimeout(() => { document.getElementById('result-details').classList.remove('hidden'); document.getElementById('result-back-btn').classList.remove('hidden'); }, 1000);
+            }, 800);
+          }
+        }, 30);
+      };
+      
+      if(msgs.length > 1 && msgs[1]) {
+        setTimeout(() => { 
+          adjustSize(line2, msgs[1]); 
+          if(synth.ctx) synth.playTick(synth.ctx.currentTime); 
+          setTimeout(startAnim,1200); 
+        }, 1500);
+      } else {
+        setTimeout(startAnim,1200);
+      }
+    }, 800);
+  }, 1000);
+}
+</script>
+</body>
+</html>
